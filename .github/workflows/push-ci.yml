@@ -1,7 +1,14 @@
 name: Continuous Integration
-on: push
+on:
+  push:
+  workflow_dispatch:
 permissions:
   contents: read
+# WHY: on master, runs go one at a time so that an older commit does not deploy
+# after a newer one. Elsewhere each run has its own group and never waits.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/master' && 'master' || github.run_id }}
+  cancel-in-progress: false
 jobs:
   node-run-ci:
     strategy:
@@ -15,3 +22,32 @@ jobs:
       - uses: jdx/mise-action@v5
       - run: npm ci
       - run: npm run ci
+  build-pages:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pages: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/configure-pages@v6
+      - uses: jdx/mise-action@v5
+      - run: npm ci
+      - run: mise run build:ts
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: ./public
+  deploy-pages:
+    if: github.ref == 'refs/heads/master'
+    needs: [node-run-ci, build-pages]
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5
