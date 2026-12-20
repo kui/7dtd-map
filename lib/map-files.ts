@@ -1,4 +1,10 @@
-import { decode, encode } from "fast-png";
+import {
+  convertIndexedToRgb,
+  decode,
+  encode,
+  type DecodedPng,
+  type IndexedColors,
+} from "fast-png";
 
 /**
  * the `name` is the file name to be stored.
@@ -270,16 +276,61 @@ function normalizeToUint8(
   return result;
 }
 
-/**
- * Expand grayscale, gray+alpha, or RGB pixel data to RGBA.
- *
- * Client-generated worlds encode their PNGs as RGBA, but dedicated-server
- * worlds (SavesLocal) contain RGB PNGs without an alpha channel. The editing
- * loops and the final `encode({ channels: 4 })` both assume 4 channels, so a
- * 3-channel source used to throw `RangeError: wrong data size` in the
- * file-processor worker (#246).
- */
-function toRgba(data: Uint8Array, channels: number): Uint8Array {
+/* WHY: `channels` is 1 for both grayscale and indexed color; only the latter has a `palette`.
+   RGB(A) may carry a palette too, but only as a hint for quantization. */
+function toRgba(png: DecodedPng): Uint8Array {
+  if (png.channels === 1 && png.palette) {
+    return indexedToRgba(png, png.palette);
+  }
+  if (png.channels === 1 && png.depth < 8) {
+    return indexedToRgba(png, grayPalette(png));
+  }
+  const rgba = expandChannels(normalizeToUint8(png.data), png.channels);
+  if (png.transparency) clearTransparentColor(rgba, png, png.transparency);
+  return rgba;
+}
+
+function indexedToRgba(png: DecodedPng, palette: IndexedColors): Uint8Array {
+  // WHY: the PNG spec requires opaque black for out-of-range indexes, but convertIndexedToRgb throws.
+  const rgbaPalette = Array.from({ length: 2 ** png.depth }, (_, i) => {
+    const [r = 0, g = 0, b = 0, a = 255] = palette[i] ?? [];
+    return [r, g, b, a];
+  });
+  return convertIndexedToRgb({ ...png, palette: rgbaPalette });
+}
+
+/** The palette which makes sub-byte grayscale samples readable as indexes. */
+function grayPalette({ depth, transparency }: DecodedPng): IndexedColors {
+  const max = 2 ** depth - 1;
+  const transparent = transparency?.[0];
+  return Array.from({ length: max + 1 }, (_, sample) => {
+    const gray = (sample * 255) / max;
+    const isTransparent =
+      transparent !== undefined && sample === (transparent & max);
+    return [gray, gray, gray, isTransparent ? 0 : 255];
+  });
+}
+
+/* WHY: tRNS of grayscale and RGB marks one color as transparent. It is compared with the
+   original samples, because distinct 16-bit colors can collide once reduced to 8 bits. */
+function clearTransparentColor(
+  rgba: Uint8Array,
+  { data, channels, depth }: DecodedPng,
+  transparency: Uint16Array,
+): void {
+  // WHY: the PNG spec requires decoders to ignore the bits above the image depth.
+  const color = transparency.map((v) => v & (2 ** depth - 1));
+  for (let i = 0, j = 3; i < data.length; i += channels, j += 4) {
+    let matches = true;
+    for (let c = 0; c < channels && matches; c++) {
+      matches = data[i + c] === color[c];
+    }
+    if (matches) rgba[j] = 0;
+  }
+}
+
+/** Expand grayscale, gray+alpha, or RGB samples of 8 bits to RGBA. */
+function expandChannels(data: Uint8Array, channels: number): Uint8Array {
   if (channels === 4) return data;
   const pixels = data.length / channels;
   const out = new Uint8Array(pixels * 4);
@@ -334,7 +385,7 @@ class PngEditingTransformer extends TransformStream<Uint8Array, Uint8Array> {
           }
 
           const decoded = decode(buf);
-          const src = toRgba(normalizeToUint8(decoded.data), decoded.channels);
+          const src = toRgba(decoded);
 
           copyAndEdit(src, src);
 
