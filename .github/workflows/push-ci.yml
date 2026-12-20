@@ -22,6 +22,23 @@ jobs:
       - uses: jdx/mise-action@v5
       - run: npm ci
       - run: npm run ci
+  merge-dependabot-pr:
+    if: github.actor == 'dependabot[bot]' && startsWith(github.ref, 'refs/heads/dependabot/')
+    needs: node-run-ci
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - run: gh pr merge "$BRANCH" --merge --match-head-commit "$GITHUB_SHA"
+      # WHY: a merge made with GITHUB_TOKEN triggers no push run, so without this
+      # master would be neither tested nor deployed.
+      - run: gh workflow run push-ci.yml --ref master
   build-pages:
     if: github.ref == 'refs/heads/master'
     runs-on: ubuntu-latest
