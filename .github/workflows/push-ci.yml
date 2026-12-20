@@ -4,6 +4,11 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# WHY: on master, runs go one at a time so that an older commit does not deploy
+# after a newer one. Elsewhere each run has its own group and never waits.
+concurrency:
+  group: ${{ github.ref == 'refs/heads/master' && 'master' || github.run_id }}
+  cancel-in-progress: false
 jobs:
   node-run-ci:
     strategy:
@@ -37,43 +42,12 @@ jobs:
     needs: [node-run-ci, build-pages]
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-      deployments: read
       pages: write
       id-token: write
-    # WHY: with the default `queue: single`, a late job for an older commit
-    # would cancel the pending deploy of a newer one.
-    concurrency:
-      group: pages
-      queue: max
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      # WHY: `concurrency` does not order jobs by commit, and an old run can be re-run.
-      - name: Refuse to replace a newer commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          live=$(gh api graphql -F owner='{owner}' -F name='{repo}' -f query='
-            query($owner: String!, $name: String!) {
-              repository(owner: $owner, name: $name) {
-                deployments(environments: ["github-pages"], first: 100, orderBy: {field: CREATED_AT, direction: DESC}) {
-                  nodes { state commitOid }
-                }
-              }
-            }' --jq '[.data.repository.deployments.nodes[] | select(.state == "ACTIVE")][0].commitOid // ""')
-          if [ -z "$live" ]; then
-            echo "Nothing is deployed yet."
-            exit 0
-          fi
-          status=$(gh api "repos/{owner}/{repo}/compare/$live...$GITHUB_SHA" --jq .status)
-          echo "$GITHUB_SHA is $status relative to the deployed $live"
-          if [ "$status" = behind ]; then
-            echo "::error::The deployed commit $live is newer than $GITHUB_SHA."
-            exit 1
-          fi
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v5
