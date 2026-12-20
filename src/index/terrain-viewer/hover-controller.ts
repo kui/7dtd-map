@@ -1,5 +1,6 @@
 import * as three from "three";
 import type { BoxPlacement, PrefabBoxes } from "./prefab-boxes.ts";
+import { cursorToNdc } from "./cursor-ndc.ts";
 import {
   CURSOR_OFFSET,
   type PrefabTooltipController,
@@ -37,11 +38,7 @@ export class TerrainViewerHoverController {
 
     // WHY: the raycast runs once per frame via update(). These listeners only track pointer state so a held button (camera drag) can suppress it.
     canvas.addEventListener("pointermove", (event) => {
-      const rect = canvas.getBoundingClientRect();
-      this.#pointerNdc.set(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        -((event.clientY - rect.top) / rect.height) * 2 + 1,
-      );
+      cursorToNdc(canvas, event.clientX, event.clientY, this.#pointerNdc);
       this.#pointerClientX = event.clientX;
       this.#pointerClientY = event.clientY;
       this.#pointerInside = true;
