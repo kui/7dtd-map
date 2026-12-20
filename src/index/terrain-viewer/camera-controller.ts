@@ -1,6 +1,7 @@
 import * as three from "three";
 import type { ThreePlaneSize } from "../../types/7dtdmap.ts";
 import { threePlaneSize } from "../../lib/utils.ts";
+import { cursorToNdc } from "./cursor-ndc.ts";
 
 const MOUSE_BUTTON_BITMASK = {
   left: 0b00000001,
@@ -291,12 +292,13 @@ export class TerrainViewerCameraController {
     clientY: number,
     target: three.Vector3,
   ): three.Vector3 {
-    const rect = this.#canvas.getBoundingClientRect();
-    this.#cameraWork.cursorNdc.set(
-      ((clientX - rect.left) / rect.width) * 2 - 1,
-      -((clientY - rect.top) / rect.height) * 2 + 1,
+    const ndc = cursorToNdc(
+      this.#canvas,
+      clientX,
+      clientY,
+      this.#cameraWork.cursorNdc,
     );
-    this.#raycaster.setFromCamera(this.#cameraWork.cursorNdc, this.camera);
+    this.#raycaster.setFromCamera(ndc, this.camera);
     const { ray } = this.#raycaster;
     // WHY: rays near or above the horizon hit the ground absurdly far away or never. Nothing is drawn past the far plane, so stopping there keeps the pan finite without affecting visible ground.
     const toFarPlane =

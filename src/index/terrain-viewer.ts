@@ -31,6 +31,7 @@ import {
 } from "./terrain-viewer/prefab-boxes.ts";
 import { buildTileIndex, footprintColorRgb } from "../lib/footprint-color.ts";
 import { EXCLUDED_NAME_FRAGMENTS } from "../lib/prefab-hit-index.ts";
+import { cursorToNdc } from "./terrain-viewer/cursor-ndc.ts";
 import { TerrainViewerHoverController } from "./terrain-viewer/hover-controller.ts";
 
 interface Doms {
@@ -483,10 +484,11 @@ export class TerrainViewer {
 
   #placeMarkerAt(event: MouseEvent): void {
     if (!this.#terrain || !this.#mapSize) return;
-    const rect = this.#doms.output.getBoundingClientRect();
-    this.#clickNdc.set(
-      ((event.clientX - rect.left) / rect.width) * 2 - 1,
-      -((event.clientY - rect.top) / rect.height) * 2 + 1,
+    cursorToNdc(
+      this.#doms.output,
+      event.clientX,
+      event.clientY,
+      this.#clickNdc,
     );
     this.#clickRaycaster.setFromCamera(
       this.#clickNdc,
