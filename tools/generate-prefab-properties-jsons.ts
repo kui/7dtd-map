@@ -44,7 +44,7 @@ async function main() {
     writeJsonFile(
       path.join(DOCS_DIR, MESH_SIZE_FILE),
       extractMeshSizes(prefabXmls),
-      { collapseLeafArrays: true, compact: true },
+      { compact: true },
     ),
     writeJsonFile(
       path.join(DOCS_DIR, DENSITY_FILE),

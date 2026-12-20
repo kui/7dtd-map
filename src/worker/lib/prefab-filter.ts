@@ -301,7 +301,7 @@ export class PrefabFilter {
     const shapeLabels = await this.#labelHolder.get("shapes");
     const prefabNames = new Set(prefabs.map((p) => p.name));
     const matchedPrefabNames: { [prefabName: string]: HighlightedBlock[] } = {};
-    for (const [blockName, prefabs] of Object.entries(
+    for (const [blockName, prefabCounts] of Object.entries(
       await this.#blockPrefabCountsHolder.get(),
     )) {
       const highlightedName = matchAndHighlight(blockName, pattern);
@@ -309,7 +309,7 @@ export class PrefabFilter {
         blockLabels.get(blockName) ?? shapeLabels.get(blockName) ?? "-";
       const highlightedLabel = label && matchAndHighlight(label, pattern);
       if (highlightedName === null && highlightedLabel === null) continue;
-      for (const [prefabName, count] of Object.entries(prefabs)) {
+      for (const [prefabName, count] of Object.entries(prefabCounts)) {
         if (!prefabNames.has(prefabName)) continue;
         (matchedPrefabNames[prefabName] ??= []).push({
           name: blockName,

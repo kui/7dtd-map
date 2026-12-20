@@ -52,7 +52,7 @@ async function runJob(sourceFontFile: string, job: FontJob) {
       )} for ${sourceFontFile}; refusing to write an empty font`,
     );
   }
-  const charText = [...chars].sort().join("");
+  const charText = [...chars].toSorted().join("");
 
   const sourceFont = await fs.readFile(
     projectRoot("tools", "fonts", sourceFontFile),

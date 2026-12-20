@@ -19,12 +19,14 @@ async function readJson(relative: string): Promise<unknown> {
   try {
     text = await readFile(url, "utf8");
   } catch (e) {
-    throw new Error(`Cannot read ${url.pathname}: ${String(e)}`);
+    throw new Error(`Cannot read ${url.pathname}: ${String(e)}`, { cause: e });
   }
   try {
     return JSON.parse(text);
   } catch (e) {
-    throw new Error(`Invalid JSON in ${url.pathname}: ${String(e)}`);
+    throw new Error(`Invalid JSON in ${url.pathname}: ${String(e)}`, {
+      cause: e,
+    });
   }
 }
 
@@ -32,7 +34,8 @@ function assertCounts(value: unknown, source: string): Counts {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`${source}: expected an object of prefab block counts`);
   }
-  for (const [prefab, blocks] of Object.entries(value)) {
+  const entries: [string, unknown][] = Object.entries(value);
+  for (const [prefab, blocks] of entries) {
     if (typeof blocks !== "object" || blocks === null) {
       throw new Error(`${source}: prefab "${prefab}" is not a block-count map`);
     }

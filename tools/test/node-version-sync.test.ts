@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
-import * as fs from "node:fs";
 import * as path from "node:path";
 import { expect, it } from "vitest";
+import pkg from "../../package.json" with { type: "json" };
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 
@@ -27,13 +27,10 @@ it("package.json pins the same Node major as mise.toml", () => {
   ).trim();
   const miseMajor = nodeMajor("mise.toml [tools] node", miseNode);
 
-  const pkg = JSON.parse(
-    fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"),
-  );
   const specs = {
-    "devDependencies.@types/node": pkg.devDependencies?.["@types/node"],
-    "engines.node": pkg.engines?.node,
-    "devEngines.runtime.version": pkg.devEngines?.runtime?.version,
+    "devDependencies.@types/node": pkg.devDependencies["@types/node"],
+    "engines.node": pkg.engines.node,
+    "devEngines.runtime.version": pkg.devEngines.runtime.version,
   };
   const majors = Object.fromEntries(
     Object.entries(specs).map(([key, spec]) => [

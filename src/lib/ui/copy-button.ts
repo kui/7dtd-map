@@ -43,15 +43,10 @@ const DEFAULT_FAILURE_MESSAGE = "⚠Failure";
 async function copy(target: HTMLElement, button: HTMLButtonElement) {
   selectNode(target);
 
-  let textToCopy = "";
-  if (
-    target instanceof HTMLInputElement ||
-    target instanceof HTMLTextAreaElement
-  ) {
-    textToCopy = target.value;
-  } else {
-    textToCopy = target.textContent;
-  }
+  const textToCopy =
+    target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement
+      ? target.value
+      : target.textContent;
 
   try {
     await navigator.clipboard.writeText(textToCopy);

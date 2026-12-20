@@ -149,7 +149,7 @@ describe("MapDir", () => {
 describe("MapDir.remove() idempotency", () => {
   it("swallows NotFoundError so bulk clears stay idempotent", async () => {
     const { dir } = buildMapDir();
-    await dir.remove("biomes.png");
+    await expect(dir.remove("biomes.png")).resolves.toBeUndefined();
   });
 
   it("rethrows other DOMExceptions", async () => {

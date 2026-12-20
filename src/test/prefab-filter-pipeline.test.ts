@@ -356,7 +356,7 @@ describe("PrefabFilter", () => {
     );
     expect(house?.matchedBlockCount).toBe(fullSum);
     const counts = blocks.map((b) => b.count ?? 0);
-    expect(counts).toEqual([...counts].sort((a, b) => b - a));
+    expect(counts).toEqual(counts.toSorted((a, b) => b - a));
     expect(counts[0]).toBe(typeCount);
   });
 

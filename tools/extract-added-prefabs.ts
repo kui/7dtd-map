@@ -62,7 +62,7 @@ async function main() {
   }
 
   const sorted = Object.fromEntries(
-    Object.entries(recorded).sort(([a], [b]) => a.localeCompare(b)),
+    Object.entries(recorded).toSorted(([a], [b]) => a.localeCompare(b)),
   );
   await writeJsonFile(outputPath, sorted, { compact: true });
   console.log(

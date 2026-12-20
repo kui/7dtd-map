@@ -177,7 +177,7 @@ async function getHightMapSize(): Promise<GameMapSize | null> {
     console.warn("HeightMapSize not found in map_info.xml");
     return null;
   }
-  const [width, height] = size.split(",").map((s) => parseInt(s));
+  const [width, height] = size.split(",").map((s) => parseInt(s, 10));
   if (!width || isNaN(width) || !height || isNaN(height)) {
     console.warn(
       "Invalid HeightMapSize: size=",

@@ -64,13 +64,13 @@ async function main() {
 
   if (missing.length > 0) {
     console.error("Missing from regexp (should be added):");
-    for (const name of missing.sort()) {
+    for (const name of missing.toSorted()) {
       console.error(`  ${name}`);
     }
   }
   if (extra.length > 0) {
     console.error("Extra in regexp (should be removed):");
-    for (const name of extra.sort()) {
+    for (const name of extra.toSorted()) {
       console.error(`  ${name}`);
     }
   }
