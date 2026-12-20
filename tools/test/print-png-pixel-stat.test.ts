@@ -1,5 +1,8 @@
 import type { DecodedPng } from "fast-png";
-import { formatPixelKey, statDecodedPixels } from "../print-png-pixel-stat.ts";
+import {
+  formatPixelKey,
+  statDecodedPixels,
+} from "../debug/print-png-pixel-stat.ts";
 import { describe, expect, it } from "vitest";
 
 function fakeDecoded(data: Uint8Array, channels: number): DecodedPng {

@@ -6,9 +6,9 @@ import { readFile } from "node:fs/promises";
 import {
   matchAndHighlight,
   MATCHED_BLOCKS_LIMIT,
-} from "../src/worker/lib/prefab-filter.ts";
+} from "../../src/worker/lib/prefab-filter.ts";
 
-const PUBLIC = new URL("../public/", import.meta.url);
+const PUBLIC = new URL("../../public/", import.meta.url);
 
 type Counts = { [prefab: string]: { [block: string]: number } };
 type Inverted = { [block: string]: { [prefab: string]: number } };
