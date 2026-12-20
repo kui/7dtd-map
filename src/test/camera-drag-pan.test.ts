@@ -147,6 +147,15 @@ describe("drag pan", () => {
     expectSamePoint(ground(v, [700, 500]), grabbed);
   });
 
+  it("follows a straight vertical drag on the centre column", () => {
+    const v = setup();
+    const grabbed = ground(v, [800, 450]);
+    v.down([800, 450]);
+    v.move([800, 520]);
+    v.controller.update(16);
+    expectSamePoint(ground(v, [800, 520]), grabbed);
+  });
+
   it("adds up several mousemoves within one frame", () => {
     const v = setup();
     const grabbed = ground(v, [800, 450]);
@@ -255,6 +264,22 @@ describe("drag pan", () => {
     expectSamePoint(ground(v, [-790, 500]), underCursor);
   });
 
+  const verticalEdges: [string, number, number][] = [
+    ["north", 2000, -TERRAIN.height / 2],
+    ["south", 0, TERRAIN.height / 2],
+  ];
+  for (const [label, y, edge] of verticalEdges) {
+    it(`stops the view centre on the ${label} map edge`, () => {
+      const v = setup();
+      v.down([800, 450]);
+      v.move([800, y]);
+      v.controller.update(16);
+      const centre = ground(v, [800, 450]);
+      expect(centre.z).toBeCloseTo(edge);
+      expect(centre.x).toBeCloseTo(0);
+    });
+  }
+
   it("keeps the pan finite and small above the horizon", () => {
     const v = setup();
     const above: Point = [800, -2000];
@@ -305,4 +330,24 @@ describe("drag pan", () => {
       0,
     );
   });
+});
+
+describe("key pan", () => {
+  const keys: [string, number, number][] = [
+    ["KeyD", 1, 0],
+    ["KeyA", -1, 0],
+    ["KeyW", 0, -1],
+    ["KeyS", 0, 1],
+  ];
+  for (const [code, x, z] of keys) {
+    it(`moves the camera along one axis: ${code}`, () => {
+      const v = setup();
+      const before = v.camera.position.clone();
+      v.key("keydown", code);
+      v.controller.update(16);
+      const moved = v.camera.position.clone().sub(before);
+      expect(moved.length()).toBeGreaterThan(0);
+      expectSamePoint(moved.clone().normalize(), new three.Vector3(x, 0, z));
+    });
+  }
 });
