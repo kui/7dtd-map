@@ -9,12 +9,7 @@ interface Doms {
   canvas: HTMLCanvasElement;
 }
 
-/**
- * 2D map input adapter. Turns canvas `mousemove` / `mouseout` into
- * `CursorStore` updates. Holding the single listener here avoids
- * per-feature `mousemove` listeners and lets the canvas-to-game coord
- * conversion happen once per cursor sample.
- */
+/** The only cursor listener on the 2D map, so features share one coord conversion per sample. */
 export class CanvasCursorInput {
   #doms: Doms;
   #dtmHandler: DtmHandler;
@@ -40,13 +35,7 @@ export class CanvasCursorInput {
     });
   }
 
-  /**
-   * Source-side throttle keeps the update rate near rAF so even a
-   * fast-moving cursor does not fire dozens of subscriber chains per
-   * frame. Subscribers can layer their own throttle on top when their
-   * work (DOM writes, async fetches) is more expensive than the
-   * dispatch itself.
-   */
+  /** Throttled at the source so a fast cursor does not run every subscriber several times per frame. */
   #update = throttledInvoker(() => this.#updateImmediately(), 16);
 
   async #updateImmediately() {

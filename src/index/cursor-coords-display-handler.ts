@@ -11,11 +11,7 @@ interface Doms {
 
 const EMPTY = "E/W: -, N/S: -, Elev: -";
 
-/**
- * Sink for cursor events that renders the coords / elevation line.
- * Elevation is resolved here rather than in `CursorStore` because it
- * is asynchronous and not needed by every subscriber.
- */
+/** Resolves elevation here, not in `CursorStore`: it is async and not every subscriber needs it. */
 export class CursorCoordsDisplayHandler {
   #doms: Doms;
   #dtmHandler: DtmHandler;
