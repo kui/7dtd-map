@@ -65,7 +65,7 @@ if (args[0] === "serve") {
     .createServer((req, res) => {
       serve(req, res, (err) => {
         if (err.statusCode >= 500)
-          console.error(`serve-static: ${req.url}:`, err);
+          console.error("serve-static: %s:", req.url, err);
         // WHY: a read error mid-body cannot change the status any more; drop the connection so the client sees a truncated response, not a short 200.
         if (res.headersSent) {
           res.destroy();
