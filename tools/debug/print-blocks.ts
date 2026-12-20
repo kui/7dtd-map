@@ -1,6 +1,6 @@
 import process from "node:process";
-import { parseNim } from "./lib/nim-parser.ts";
-import { handleMain, program } from "./lib/utils.ts";
+import { parseNim } from "../lib/nim-parser.ts";
+import { handleMain, program } from "../lib/utils.ts";
 
 const usage = `${program()} <nim file>`;
 

@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
-import { handleMain } from "./lib/utils.ts";
-import { loadBlocks } from "./lib/xmls/blocks-xml.ts";
-import { loadMaterials } from "./lib/xmls/materials-xml.ts";
+import { handleMain } from "../lib/utils.ts";
+import { loadBlocks } from "../lib/xmls/blocks-xml.ts";
+import { loadMaterials } from "../lib/xmls/materials-xml.ts";
 
 async function main() {
   const blocks = await loadBlocks();
@@ -27,7 +27,7 @@ async function main() {
   }
 
   const indexHtml = await readFile(
-    new URL("../public/index.html", import.meta.url),
+    new URL("../../public/index.html", import.meta.url),
     "utf8",
   );
   const m = indexHtml.match(

@@ -1,8 +1,8 @@
 import process from "node:process";
-import { prefabHtml } from "./lib/prefab-html.ts";
-import { parseLabel } from "./lib/label-parser.ts";
-import { prefabSiblingFiles } from "./lib/prefab-files.ts";
-import { handleMain, program, vanillaDir } from "./lib/utils.ts";
+import { prefabHtml } from "../lib/prefab-html.ts";
+import { parseLabel } from "../lib/label-parser.ts";
+import { prefabSiblingFiles } from "../lib/prefab-files.ts";
+import { handleMain, program, vanillaDir } from "../lib/utils.ts";
 
 const usage = `${program()} <Prefab XML>`;
 

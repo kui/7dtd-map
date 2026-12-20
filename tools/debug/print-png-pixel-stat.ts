@@ -1,6 +1,6 @@
 import process from "node:process";
 import { promises as fs } from "node:fs";
-import { handleMain, program } from "./lib/utils.ts";
+import { handleMain, program } from "../lib/utils.ts";
 import { decode, type DecodedPng } from "fast-png";
 
 const usage = `${program()} <png>

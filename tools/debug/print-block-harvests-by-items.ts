@@ -1,7 +1,7 @@
 import process from "node:process";
-import { loadBlocks } from "./lib/xmls/blocks-xml.ts";
-import { loadMaterials } from "./lib/xmls/materials-xml.ts";
-import { handleMain, program } from "./lib/utils.ts";
+import { loadBlocks } from "../lib/xmls/blocks-xml.ts";
+import { loadMaterials } from "../lib/xmls/materials-xml.ts";
+import { handleMain, program } from "../lib/utils.ts";
 
 const USAGE = `Usage: ${program()} <item name regexp>`;
 
