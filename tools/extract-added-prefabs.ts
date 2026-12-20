@@ -24,7 +24,10 @@ import {
 const VERSIONS: readonly { version: string; ref: string }[] = [
   { version: "2.6", ref: "v2.6" },
   { version: "3.0", ref: "v3.0" },
-  { version: "3.1", ref: "HEAD" },
+  { version: "3.1", ref: "v3.1" },
+  { version: "3.2", ref: "v3.2" },
+  { version: "3.3", ref: "v3.3" },
+  { version: "3.5", ref: "HEAD" },
 ];
 
 const OUTPUT_FILE = "prefab-added-versions.json";
