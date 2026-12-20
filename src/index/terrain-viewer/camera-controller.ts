@@ -104,6 +104,7 @@ interface CameraControllerOptions {
 export class TerrainViewerCameraController {
   camera: three.PerspectiveCamera;
 
+  #canvas: HTMLCanvasElement;
   #terrainSize = threePlaneSize(1, 1);
   #mapWidth = 1;
   #minY = 1;
@@ -112,10 +113,16 @@ export class TerrainViewerCameraController {
   #speeds = { x: 0, y: 0, tilt: 0, zoom: 0 };
   #panBoost = 1;
   #mouseMove = {
-    left: { x: 0, y: 0 },
     center: { x: 0, y: 0 },
     wheel: 0,
   };
+  #drag = {
+    /** Client coordinates up to which the drag is already in `pan`. */
+    last: null as { x: number; y: number } | null,
+    /** World-space camera translation awaiting the next `update()`. */
+    pan: new three.Vector3(),
+  };
+  #raycaster = new three.Raycaster();
 
   /** Reusable temporary vectors and ray to avoid per-frame heap allocation. */
   #cameraWork = {
@@ -124,6 +131,9 @@ export class TerrainViewerCameraController {
     groundPoint: new three.Vector3(),
     ray: new three.Ray(),
     tiltOffset: new three.Vector3(),
+    cursorNdc: new three.Vector2(),
+    dragFrom: new three.Vector3(),
+    dragTo: new three.Vector3(),
   };
 
   #syncCameraWork(): void {
@@ -143,6 +153,7 @@ export class TerrainViewerCameraController {
     camera: three.PerspectiveCamera,
     options: CameraControllerOptions = {},
   ) {
+    this.#canvas = canvas;
     this.camera = camera;
 
     canvas.addEventListener("keydown", (event) => {
@@ -169,6 +180,10 @@ export class TerrainViewerCameraController {
       this.#mouseMove.wheel += normalizeWheelDelta(event);
     });
     canvas.addEventListener("mousedown", (event) => {
+      // WHY: the press that focuses the canvas also starts a drag, so record it before the focus check.
+      if (event.button === 0) {
+        this.#drag.last = { x: event.clientX, y: event.clientY };
+      }
       if (canvas !== document.activeElement) return;
       if (event.button === 0 || event.button === 1) {
         event.preventDefault();
@@ -179,8 +194,7 @@ export class TerrainViewerCameraController {
 
       if ((event.buttons & MOUSE_BUTTON_BITMASK.left) > 0) {
         event.preventDefault();
-        this.#mouseMove.left.x += event.movementX;
-        this.#mouseMove.left.y += event.movementY;
+        this.#dragTo(event.clientX, event.clientY);
       }
 
       if ((event.buttons & MOUSE_BUTTON_BITMASK.center) > 0) {
@@ -188,6 +202,10 @@ export class TerrainViewerCameraController {
         this.#mouseMove.center.x += event.movementX;
         this.#mouseMove.center.y += event.movementY;
       }
+    });
+    // WHY: the button can be released over the HUD, where the canvas gets no mouseup.
+    globalThis.addEventListener("mouseup", (event) => {
+      if (event.button === 0) this.#drag.last = null;
     });
   }
 
@@ -215,6 +233,7 @@ export class TerrainViewerCameraController {
 
   update(deltaMsec: number): void {
     this.#moveCameraXZ(deltaMsec);
+    this.#applyDragPan();
     this.#tiltCamera(deltaMsec);
     this.#moveCameraForward(deltaMsec);
   }
@@ -252,26 +271,59 @@ export class TerrainViewerCameraController {
     }
   }
 
+  /** Queues the pan that keeps the grabbed ground point under the cursor. */
+  #dragTo(x: number, y: number): void {
+    const { last, pan } = this.#drag;
+    this.#drag.last = { x, y };
+    if (last === null) return;
+    const from = this.#projectCursor(last.x, last.y, this.#cameraWork.dragFrom);
+    const to = this.#projectCursor(x, y, this.#cameraWork.dragTo);
+    pan.add(from).sub(to);
+  }
+
+  #projectCursor(
+    clientX: number,
+    clientY: number,
+    target: three.Vector3,
+  ): three.Vector3 {
+    const rect = this.#canvas.getBoundingClientRect();
+    this.#cameraWork.cursorNdc.set(
+      ((clientX - rect.left) / rect.width) * 2 - 1,
+      -((clientY - rect.top) / rect.height) * 2 + 1,
+    );
+    this.#raycaster.setFromCamera(this.#cameraWork.cursorNdc, this.camera);
+    const { ray } = this.#raycaster;
+    // WHY: rays near or above the horizon hit the ground absurdly far away or never. Nothing is drawn past the far plane, so stopping there keeps the pan finite without affecting visible ground.
+    const toFarPlane =
+      this.camera.far / ray.direction.dot(this.#cameraWork.direction);
+    const toGround = ray.distanceToPlane(GROUND_PLANE) ?? Infinity;
+    return ray.at(Math.min(toGround, toFarPlane), target);
+  }
+
+  #applyDragPan(): void {
+    const { pan } = this.#drag;
+    if (pan.x === 0 && pan.z === 0) return;
+
+    const center = this.#cameraWork.groundPoint;
+    const halfW = this.#terrainSize.width / 2;
+    const halfH = this.#terrainSize.height / 2;
+    this.camera.position.x +=
+      three.MathUtils.clamp(center.x + pan.x, -halfW, halfW) - center.x;
+    this.camera.position.z +=
+      three.MathUtils.clamp(center.z + pan.z, -halfH, halfH) - center.z;
+    pan.set(0, 0, 0);
+    this.#syncCameraWork();
+  }
+
   #moveCameraXZ(deltaMsec: number) {
-    if (
-      this.#speeds.x === 0 &&
-      this.#speeds.y === 0 &&
-      this.#mouseMove.left.x === 0 &&
-      this.#mouseMove.left.y === 0
-    )
-      return;
+    if (this.#speeds.x === 0 && this.#speeds.y === 0) return;
 
     const scaleFactor = this.#mapWidth / (this.#terrainSize.width + 1);
 
     const deltaDistKey =
       (scaleFactor * 120 * 1000 * deltaMsec * this.#panBoost) / 1000 / 60 / 60;
-    const deltaMouse = this.#mouseMove.left;
-
-    const deltaX = deltaDistKey * this.#speeds.x - deltaMouse.x;
-    const deltaZ = deltaDistKey * this.#speeds.y + deltaMouse.y;
-
-    this.#mouseMove.left.x = 0;
-    this.#mouseMove.left.y = 0;
+    const deltaX = deltaDistKey * this.#speeds.x;
+    const deltaZ = deltaDistKey * this.#speeds.y;
 
     if (deltaX !== 0) this.camera.position.x += deltaX;
     // WHY: Z is the negated counterpart of the pre-migration ground Y axis. The -90° X rotation that put the plane in Y-up maps old +Y to new -Z, so panning subtracts here where it used to add.
