@@ -1,4 +1,4 @@
-import type { CursorHandler } from "./cursor-handler.ts";
+import type { ClientPoint, CursorStore } from "./cursor-store.ts";
 import type { DtmHandler } from "./dtm-handler.ts";
 import type { PrefabsHandler } from "./prefabs-handler.ts";
 import type {
@@ -31,14 +31,14 @@ export class PrefabTooltipHandler {
   #dtmHandler: DtmHandler;
   #meshSizes: Promise<PrefabMeshSizes>;
   #index: PrefabHitIndex | null = null;
-  #lastEvent: MouseEvent | null = null;
+  #lastClientPoint: ClientPoint | null = null;
   #lastCoords: GameCoords | null = null;
   #currentHit: Prefab | null = null;
   #mapSize: GameMapSize | null = null;
 
   constructor(
     doms: Doms,
-    cursor: CursorHandler,
+    cursorStore: CursorStore,
     prefabsHandler: PrefabsHandler,
     dtmHandler: DtmHandler,
     meshSizes: Promise<PrefabMeshSizes>,
@@ -56,8 +56,8 @@ export class PrefabTooltipHandler {
     dtmHandler.addListener(() => this.#refreshMapSize());
     this.#refreshMapSize().catch(printError);
 
-    cursor.addListener(({ event, coords }) => {
-      this.#lastEvent = event;
+    cursorStore.addListener(({ coords, clientPoint }) => {
+      this.#lastClientPoint = clientPoint;
       this.#lastCoords = coords;
       this.#update().catch(printError);
     });
@@ -83,9 +83,9 @@ export class PrefabTooltipHandler {
   #update = throttledInvoker(() => this.#updateImmediately(), 50);
 
   async #updateImmediately() {
-    const event = this.#lastEvent;
+    const clientPoint = this.#lastClientPoint;
     const coords = this.#lastCoords;
-    if (!event || !coords) {
+    if (!clientPoint || !coords) {
       this.#hide();
       return;
     }
@@ -99,7 +99,7 @@ export class PrefabTooltipHandler {
     await this.#controller.showFor(
       hit,
       ["click", "dblclick", "shift-click"],
-      () => this.#anchor(event, hit, this.#mapSize, meshSizes),
+      () => this.#anchor(clientPoint, hit, this.#mapSize, meshSizes),
     );
   }
 
@@ -110,7 +110,7 @@ export class PrefabTooltipHandler {
    * to the cursor when the map size is unknown.
    */
   #anchor(
-    event: MouseEvent,
+    clientPoint: ClientPoint,
     prefab: Prefab,
     mapSize: GameMapSize | null,
     meshSizes: PrefabMeshSizes,
@@ -125,8 +125,8 @@ export class PrefabTooltipHandler {
       };
     }
     return {
-      left: event.clientX + CURSOR_OFFSET,
-      top: event.clientY + CURSOR_OFFSET,
+      left: clientPoint.x + CURSOR_OFFSET,
+      top: clientPoint.y + CURSOR_OFFSET,
     };
   }
 

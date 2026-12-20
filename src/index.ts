@@ -28,7 +28,8 @@ import { latestAddedVersion } from "./lib/prefab-added-versions.ts";
 import { DialogHandler } from "./index/dialog-handler.ts";
 import { DtmHandler } from "./index/dtm-handler.ts";
 import { PrefabsHandler } from "./index/prefabs-handler.ts";
-import { CursorHandler } from "./index/cursor-handler.ts";
+import { CanvasCursorInput } from "./index/canvas-cursor-input.ts";
+import { CursorStore } from "./index/cursor-store.ts";
 import { PrefabHighlightHandler } from "./index/prefab-highlight-handler.ts";
 import { CursorCoordsDisplayHandler } from "./index/cursor-coords-display-handler.ts";
 import { PrefabTooltipHandler } from "./index/prefab-tooltip-handler.ts";
@@ -267,20 +268,22 @@ function main() {
     prefabMeshSizes,
     mapHighlight,
   );
-  const cursorHandler = new CursorHandler(
+  const cursorStore = new CursorStore();
+  new CanvasCursorInput(
     { canvas: component("map", HTMLCanvasElement) },
     dtmHandler,
+    cursorStore,
   );
   new CursorCoordsDisplayHandler(
     { output: component("cursor-coods", HTMLElement) },
-    cursorHandler,
+    cursorStore,
     dtmHandler,
   );
   new PrefabTooltipHandler(
     {
       canvas: component("map", HTMLCanvasElement),
     },
-    cursorHandler,
+    cursorStore,
     prefabsHandler,
     dtmHandler,
     prefabMeshSizes,
