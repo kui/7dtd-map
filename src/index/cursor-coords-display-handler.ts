@@ -1,4 +1,4 @@
-import type { CursorHandler } from "./cursor-handler.ts";
+import type { CursorStore } from "./cursor-store.ts";
 import type { DtmHandler } from "./dtm-handler.ts";
 import type { GameCoords } from "../types/7dtdmap.ts";
 
@@ -11,21 +11,17 @@ interface Doms {
 
 const EMPTY = "E/W: -, N/S: -, Elev: -";
 
-/**
- * Sink for cursor events that renders the coords / elevation line.
- * Elevation is resolved here rather than in `CursorHandler` because it
- * is asynchronous and not needed by every subscriber.
- */
+/** Resolves elevation here, not in `CursorStore`: it is async and not every subscriber needs it. */
 export class CursorCoordsDisplayHandler {
   #doms: Doms;
   #dtmHandler: DtmHandler;
   #lastCoords: GameCoords | null = null;
 
-  constructor(doms: Doms, cursor: CursorHandler, dtmHandler: DtmHandler) {
+  constructor(doms: Doms, cursorStore: CursorStore, dtmHandler: DtmHandler) {
     this.#doms = doms;
     this.#dtmHandler = dtmHandler;
 
-    cursor.addListener(({ coords }) => {
+    cursorStore.addListener(({ coords }) => {
       this.#lastCoords = coords;
       this.#update().catch(printError);
     });
