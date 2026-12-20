@@ -28,8 +28,21 @@ function setup() {
   controller.onResizeCanvas(1600 / 900);
   controller.onUpdateTerrain(6144, TERRAIN);
 
-  const fire = (type: string, props: object, target: EventTarget = canvas) =>
-    target.dispatchEvent(Object.assign(new Event(type), props));
+  const dispatch = (
+    on: EventTarget,
+    target: EventTarget,
+    type: string,
+    props: object,
+  ) => {
+    const event = Object.assign(new Event(type), props);
+    Object.defineProperty(event, "target", { value: target });
+    on.dispatchEvent(event);
+  };
+  const fire = (type: string, props: object, target: EventTarget = canvas) => {
+    if (target !== windowEvents) dispatch(target, target, type, props);
+    // WHY: there is no DOM tree here, so bubble to the window by hand.
+    dispatch(windowEvents, target, type, props);
+  };
   let last: Point = [0, 0];
   const at = ([x, y]: Point) => {
     const movementX = x - last[0];
@@ -42,7 +55,8 @@ function setup() {
     canvas,
     camera,
     controller,
-    down: (p: Point) => fire("mousedown", { ...at(p), button: 0, buttons: 1 }),
+    down: (p: Point, target: EventTarget = canvas) =>
+      fire("mousedown", { ...at(p), button: 0, buttons: 1 }, target),
     move: (p: Point, buttons = LEFT) =>
       fire("mousemove", { ...at(p), buttons }),
     up: () => fire("mouseup", { button: 0, buttons: 0 }, windowEvents),
@@ -154,18 +168,61 @@ describe("drag pan", () => {
     expectSamePoint(ground(v, [850, 480]), grabbed);
   });
 
-  it("starts from the entry point when the button was pressed off-canvas", () => {
+  const entries: [string, (v: Viewer) => void][] = [
+    [
+      "pressed on the HUD",
+      (v) => {
+        v.up();
+        v.down([100, 100], new EventTarget());
+      },
+    ],
+    [
+      "pressed on the HUD after a missed mouseup",
+      (v) => v.down([100, 100], new EventTarget()),
+    ],
+    [
+      "pressed outside the window after a missed mouseup",
+      (v) => v.move([700, 400], 0),
+    ],
+  ];
+  for (const [label, press] of entries) {
+    it(`starts from the entry point when ${label}`, () => {
+      const v = setup();
+      v.down([800, 450]);
+      press(v);
+      const before = v.camera.position.clone();
+      v.move([300, 300]);
+      v.controller.update(16);
+      expectSamePoint(v.camera.position, before);
+      const grabbed = ground(v, [300, 300]);
+      v.move([320, 330]);
+      v.controller.update(16);
+      expectSamePoint(ground(v, [320, 330]), grabbed);
+    });
+  }
+
+  it("forgets the previous drag when the terrain is reset", () => {
     const v = setup();
+    const initial = v.camera.position.clone();
     v.down([800, 450]);
-    v.up();
-    const before = v.camera.position.clone();
+    v.move([850, 500]);
+    v.controller.onUpdateTerrain(6144, TERRAIN);
+    v.controller.update(16);
+    expectSamePoint(v.camera.position, initial);
     v.move([300, 300]);
     v.controller.update(16);
-    expectSamePoint(v.camera.position, before);
-    const grabbed = ground(v, [300, 300]);
-    v.move([320, 330]);
+    expectSamePoint(v.camera.position, initial);
+  });
+
+  it("drags from the press that focuses the canvas", () => {
+    const v = setup();
+    const grabbed = ground(v, [800, 450]);
+    vi.stubGlobal("document", { activeElement: null });
+    v.down([800, 450]);
+    vi.stubGlobal("document", { activeElement: v.canvas });
+    v.move([830, 480]);
     v.controller.update(16);
-    expectSamePoint(ground(v, [320, 330]), grabbed);
+    expectSamePoint(ground(v, [830, 480]), grabbed);
   });
 
   it("stays glued when the canvas is resized mid-drag", () => {

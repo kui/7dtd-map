@@ -180,10 +180,6 @@ export class TerrainViewerCameraController {
       this.#mouseMove.wheel += normalizeWheelDelta(event);
     });
     canvas.addEventListener("mousedown", (event) => {
-      // WHY: the press that focuses the canvas also starts a drag, so record it before the focus check.
-      if (event.button === 0) {
-        this.#drag.last = { x: event.clientX, y: event.clientY };
-      }
       if (canvas !== document.activeElement) return;
       if (event.button === 0 || event.button === 1) {
         event.preventDefault();
@@ -203,9 +199,16 @@ export class TerrainViewerCameraController {
         this.#mouseMove.center.y += event.movementY;
       }
     });
-    // WHY: the button can be released over the HUD, where the canvas gets no mouseup.
-    globalThis.addEventListener("mouseup", (event) => {
-      if (event.button === 0) this.#drag.last = null;
+    // WHY: a drag can end without a mouseup reaching the page (e.g. Alt+Tab), so drop its position on any later press elsewhere or move without the button.
+    globalThis.addEventListener("mousedown", (event) => {
+      if (event.button !== 0) return;
+      this.#drag.last =
+        event.target === canvas ? { x: event.clientX, y: event.clientY } : null;
+    });
+    globalThis.addEventListener("mousemove", (event) => {
+      if ((event.buttons & MOUSE_BUTTON_BITMASK.left) === 0) {
+        this.#drag.last = null;
+      }
     });
   }
 
@@ -217,6 +220,8 @@ export class TerrainViewerCameraController {
   onUpdateTerrain(mapWidth: number, terrainSize: ThreePlaneSize): void {
     this.#mapWidth = mapWidth;
     this.#terrainSize = terrainSize;
+    this.#drag.last = null;
+    this.#drag.pan.set(0, 0, 0);
     this.#minY = (MAX_ELEV * terrainSize.width) / mapWidth;
     this.#maxY = terrainSize.height * 1.2;
 
