@@ -1,5 +1,6 @@
 import type { Language } from "./labels.ts";
 import { LabelHolder, LANGUAGES, resolveLanguage } from "./labels.ts";
+import { isOneOf } from "../../lib/type-guards.ts";
 import * as events from "./events.ts";
 
 interface Doms {
@@ -23,10 +24,12 @@ export class LabelHandler {
     this.#doms = doms;
     this.#holder = new LabelHolder(labelsBaseUrl, navigatorLanguages);
     this.#buildSelectOptions();
+    const stored = localStorage.getItem("language");
     // WHY: resolve and apply the initial language synchronously so callers can pull it via labelHandler.language / holder right after construction. Subscribers via addListener() only receive subsequent user changes.
     this.#commitLanguage(
-      (localStorage.getItem("language") as Language | null) ??
-        resolveLanguage(navigatorLanguages),
+      stored !== null && isOneOf(LANGUAGES, stored)
+        ? stored
+        : resolveLanguage(navigatorLanguages),
     );
     this.#doms.language.addEventListener("change", () => {
       const lang = this.language;
@@ -59,7 +62,8 @@ export class LabelHandler {
   }
 
   get language(): Language {
-    return this.#doms.language.value as Language;
+    const { value } = this.#doms.language;
+    return isOneOf(LANGUAGES, value) ? value : LabelHolder.DEFAULT_LANGUAGE;
   }
 
   get holder(): LabelHolder {

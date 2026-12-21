@@ -1,5 +1,10 @@
 import { decode, encode, type ImageData } from "fast-png";
-import { Processor, type WorldFileName } from "../../lib/map-files.ts";
+import {
+  filterWorldFileNames,
+  hasPreferWorldFileNameIn,
+  Processor,
+  type WorldFileName,
+} from "../../lib/map-files.ts";
 import { describe, expect, it } from "vitest";
 
 async function processBytes(
@@ -316,5 +321,27 @@ describe("PNG color types (#248)", () => {
       [4, 5, 6, 255],
       [7, 8, 9, 255],
     ]);
+  });
+});
+
+describe("preferred world files", () => {
+  it("drops unknown files and files whose processed version is present", () => {
+    expect(
+      filterWorldFileNames([
+        "splat3.png",
+        "splat3_processed.png",
+        "splat4.png",
+        "biomes.png",
+        "readme.txt",
+      ]),
+    ).toEqual(["splat3_processed.png", "splat4.png", "biomes.png"]);
+  });
+
+  it("finds a preferred file only when it is present", () => {
+    expect(
+      hasPreferWorldFileNameIn("splat3.png", ["splat3_processed.png"]),
+    ).toBe(true);
+    expect(hasPreferWorldFileNameIn("splat3.png", ["splat3.png"])).toBe(false);
+    expect(hasPreferWorldFileNameIn("biomes.png", ["biomes.png"])).toBe(false);
   });
 });

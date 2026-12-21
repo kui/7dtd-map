@@ -143,11 +143,16 @@ export class Dtm {
     const maxZ = height - 1;
 
     // WHY: pos.array is interleaved (x, y, z) per vertex. Bypassing getX/getY/setZ avoids per-call overhead that is significant across roughly 4M vertices.
-    const arr = pos.array as Float32Array;
+    const arr = pos.array;
+    if (!(arr instanceof Float32Array)) {
+      throw Error("Unexpected array type of position attribute");
+    }
     for (let i = 0, j = 0; i < pos.count; i++, j += 3) {
       // WHY: game axis to webgl axis: game x maps to x, game z (row) maps to -z, elevation maps to y.
-      const px = arr[j] as number;
-      const pz = arr[j + 2] as number;
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+      const px = arr[j]!;
+      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
+      const pz = arr[j + 2]!;
       let dataX = Math.round((px + halfW) * scaleFactor);
       let dataZ = Math.round((halfH - pz) * scaleFactor);
       // WHY: plane vertices on the +width or +height edge round to width or height, one past the last valid DTM index. Clamp to keep sampling in range.

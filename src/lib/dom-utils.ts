@@ -6,16 +6,21 @@ import type {
 } from "../types/7dtdmap.ts";
 import { gameCoords, requireNonnull, requireType } from "./utils.ts";
 
-export function component<T extends HTMLElement = HTMLElement>(
+export function component(id: string | undefined | null): HTMLElement;
+export function component<T extends HTMLElement>(
   id: string | undefined | null,
-  t?: new (...a: unknown[]) => T,
-): T {
+  t: new (...a: unknown[]) => T,
+): T;
+export function component(
+  id: string | undefined | null,
+  t?: new (...a: unknown[]) => HTMLElement,
+): HTMLElement {
   const i = requireNonnull(id, () => "Unexpected argument: id is null");
   const e = requireNonnull(
     document.getElementById(i),
     () => `Element not found: #${i}`,
   );
-  return t ? requireType(e, t) : (e as T);
+  return t ? requireType(e, t) : e;
 }
 
 export function removeAllChildren(e: HTMLElement): void {

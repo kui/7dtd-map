@@ -1,6 +1,7 @@
 import * as fs from "node:fs";
 import type { Parser } from "csv-parse";
 import { parse as csvParse } from "csv-parse";
+import { isRecord } from "./utils.ts";
 
 export const LANGUAGES = [
   "english",
@@ -42,14 +43,17 @@ export function parseLabel(
   const parser = fs
     .createReadStream(localizationFileName)
     .pipe(csvParse({ columns: true }));
-  return reduceToLabelMap(parser);
+  return reduceToLabelMap(parser, localizationFileName);
 }
 
-async function reduceToLabelMap(parser: Parser): Promise<Map<string, Label>> {
+async function reduceToLabelMap(
+  parser: Parser,
+  fileName: string,
+): Promise<Map<string, Label>> {
   const labels = new Map<string, Label>();
   for await (const line of parser) {
     if (!isLocalizationLine(line)) {
-      throw Error("Unexpected line: empty label key");
+      throw Error(`Unexpected line in ${fileName}: ${JSON.stringify(line)}`);
     }
     if (labels.has(line.Key)) {
       console.warn("Unexpected line: duplicated label key: ", line.Key);
@@ -60,6 +64,9 @@ async function reduceToLabelMap(parser: Parser): Promise<Map<string, Label>> {
 }
 
 function isLocalizationLine(line: unknown): line is LocalizationLine {
-  const n = (line as Partial<LocalizationLine>).Key?.length;
-  return n !== undefined && n > 0;
+  return (
+    isRecord(line) &&
+    line["Key"] !== "" &&
+    ["Key", "File", ...LANGUAGES].every((c) => typeof line[c] === "string")
+  );
 }
