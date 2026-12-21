@@ -87,6 +87,10 @@ lists each change that no unit test notices ("Survived" or "NoCoverage"). Pass
 another base with `npm run mutation:diff -- <ref>`, or run `npm run mutation` to
 cover every file listed in `stryker.config.json`.
 
+Stryker only makes mutants that fit inside the changed lines. After changing one
+line of a multi-line expression, such as one operand of an `if` condition, the
+expression as a whole is not mutated.
+
 CI runs the same check on pushes to branches other than `master` and writes the
 result to the job summary. Surviving mutants do not fail CI: some of them do not
 change behavior and need no test.
