@@ -187,6 +187,7 @@ export class TerrainViewer {
     });
     // WHY: the native <dialog> close event fires for Esc, programmatic close(), and form submit. Use it as the single teardown point so the render loop stops regardless of how the dialog was dismissed.
     doms.dialog.addEventListener("close", () => {
+      globalThis.removeEventListener("resize", this.#fitToWindow);
       this.#stopRender();
       this.#disposeTerrain();
       this.#disposeSigns();
@@ -249,12 +250,21 @@ export class TerrainViewer {
     await this.#updateSigns(mapSize);
     await this.#updateFlag(mapSize);
     this.#doms.dialog.showModal();
-    const { clientWidth, clientHeight } = document.documentElement;
-    this.#renderer.setSize(clientWidth, clientHeight);
-    this.#cameraController.onResizeCanvas(clientWidth / clientHeight);
+    this.#fitToWindow();
+    globalThis.addEventListener("resize", this.#fitToWindow);
     this.#doms.output.focus();
     this.#startRender();
   }
+
+  #fitToWindow = (): void => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    this.#renderer.setSize(clientWidth, clientHeight);
+    this.#cameraController.onResizeCanvas(clientWidth / clientHeight);
+    // WHY: the scale is relative to the viewport height, so markers would drift from their configured pixel size.
+    const spriteScale = this.#spriteScale();
+    this.#signSprites?.setScale(spriteScale);
+    this.#flagSprite?.setScale(spriteScale);
+  };
 
   async #updateElevations(mapSize: GameMapSize) {
     this.#disposeTerrain();

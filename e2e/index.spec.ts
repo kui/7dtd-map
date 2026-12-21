@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, test as baseTest } from "@playwright/test";
 import { test } from "./fixtures.ts";
 
 test.describe("index.html", () => {
@@ -276,6 +276,59 @@ test.describe("index.html", () => {
       "Close terrain viewer",
     );
   });
+
+  // WHY: headless WebGL logs driver warnings that the shared fixture reports as failures.
+  baseTest(
+    "terrain viewer follows window resizes while open",
+    async ({ page }) => {
+      baseTest.setTimeout(60_000);
+      const errors: string[] = [];
+      page.on("pageerror", (e) => errors.push(e.message));
+      page.on("console", (m) => {
+        if (!["error", "warning"].includes(m.type())) return;
+        if (!m.text().includes("GL Driver Message")) errors.push(m.text());
+      });
+      await page.goto("/index.html");
+      await page.selectOption("#bundled-map-select", "Navezgane");
+      const show = page.locator("#terrain-viewer-show");
+      await expect(show).toBeEnabled({ timeout: 40_000 });
+      await expect(page.locator("#dialog")).not.toHaveAttribute("open", /.*/, {
+        timeout: 40_000,
+      });
+      await show.click();
+      const dialog = page.locator("#terrain-viewer-dialog");
+      await expect(dialog).toHaveAttribute("open", /.*/, { timeout: 20_000 });
+
+      const canvas = page.locator("#terrain-viewer");
+      const size = () =>
+        canvas.evaluate((c: HTMLCanvasElement) => [
+          c.clientWidth,
+          c.clientHeight,
+          c.width,
+          c.height,
+        ]);
+      await expect.poll(size).toEqual([1280, 720, 1280, 720]);
+      await page.setViewportSize({ width: 1000, height: 600 });
+      await expect.poll(size).toEqual([1000, 600, 1000, 600]);
+      await page.setViewportSize({ width: 1400, height: 900 });
+      await expect.poll(size).toEqual([1400, 900, 1400, 900]);
+
+      await page.click("#terrain-viewer-close");
+      await expect(dialog).not.toHaveAttribute("open", /.*/);
+      await page.setViewportSize({ width: 1000, height: 600 });
+      // WHY: resize events are dispatched before animation frames, so a leaked listener would have run by the second frame.
+      await page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() => requestAnimationFrame(r)),
+          ),
+      );
+      expect(
+        await canvas.evaluate((c: HTMLCanvasElement) => [c.width, c.height]),
+      ).toEqual([1400, 900]);
+      expect(errors).toEqual([]);
+    },
+  );
 
   test("prefab inspector dialog opens and closes", async ({ page }) => {
     await page.goto("/index.html");
