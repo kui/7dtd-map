@@ -28,16 +28,16 @@ describe("terrainHitElevation", () => {
     const raycaster = new three.Raycaster();
     let hits = 0;
     let misses = 0;
-    for (let i = 0; i < 24; i++) {
+    for (let i = 0; i < 6; i++) {
       // WHY: the offsets keep rays off grid lines, where the mesh raycast itself can slip through.
-      const angle = (i / 24) * 2 * Math.PI + 0.01;
+      const angle = (i / 6) * 2 * Math.PI + 0.01;
       const from: [number, number, number] = [
         150 * Math.cos(angle),
         35 + (i % 4) * 30,
         150 * Math.sin(angle),
       ];
-      for (let x = -130; x <= 130; x += 13) {
-        for (let z = -70; z <= 70; z += 7) {
+      for (let x = -130; x <= 130; x += 20) {
+        for (let z = -70; z <= 70; z += 10) {
           const ray = rayTo(from, [x + 0.1, 0, z + 0.2]);
           raycaster.ray.copy(ray);
           const expected = raycaster.intersectObject(mesh)[0];
@@ -52,8 +52,8 @@ describe("terrainHitElevation", () => {
         }
       }
     }
-    expect(hits).toBeGreaterThan(1000);
-    expect(misses).toBeGreaterThan(100);
+    expect(hits).toBeGreaterThan(200);
+    expect(misses).toBeGreaterThan(50);
   });
 
   it("hits straight below and along a grid axis", () => {

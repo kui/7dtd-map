@@ -277,11 +277,20 @@ test.describe("index.html", () => {
     );
   });
 
-  // WHY: headless WebGL logs driver warnings that the shared fixture reports as failures.
+  // WHY: headless WebGL logs a driver warning on each canvas resize, which the shared fixture reports as a failure.
   baseTest(
     "terrain viewer follows window resizes while open",
     async ({ page }) => {
       baseTest.setTimeout(60_000);
+      // WHY: software WebGL blocks the main thread on every frame, long enough to time out on CI, and this test needs no pixels.
+      await page.addInitScript(() => {
+        const gl = WebGL2RenderingContext.prototype;
+        gl.clear = () => {};
+        gl.drawArrays = () => {};
+        gl.drawArraysInstanced = () => {};
+        gl.drawElements = () => {};
+        gl.drawElementsInstanced = () => {};
+      });
       const errors: string[] = [];
       page.on("pageerror", (e) => errors.push(e.message));
       page.on("console", (m) => {
@@ -313,8 +322,14 @@ test.describe("index.html", () => {
       await page.setViewportSize({ width: 1400, height: 900 });
       await expect.poll(size).toEqual([1400, 900, 1400, 900]);
 
-      await page.click("#terrain-viewer-close");
-      await expect(dialog).not.toHaveAttribute("open", /.*/);
+      // WHY: the close event, which stops the resizing, fires later than the open attribute is removed.
+      await dialog.evaluate(
+        (d: HTMLDialogElement) =>
+          new Promise<void>((resolve) => {
+            d.addEventListener("close", () => resolve(), { once: true });
+            d.querySelector<HTMLElement>("#terrain-viewer-close")?.click();
+          }),
+      );
       await page.setViewportSize({ width: 1000, height: 600 });
       // WHY: resize events are dispatched before animation frames, so a leaked listener would have run by the second frame.
       await page.evaluate(
