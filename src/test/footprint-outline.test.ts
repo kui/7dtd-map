@@ -13,9 +13,12 @@ describe("footprintOutlineWidth", () => {
     },
   );
 
-  test("grows with the map once zoomed in", () => {
-    expect(footprintOutlineWidth(1)).toBe(2);
-  });
+  test.each([0.6, 1])(
+    "stays two blocks wide on a zoomed-in map (scale %d)",
+    (scale) => {
+      expect(footprintOutlineWidth(scale)).toBe(2);
+    },
+  );
 });
 
 describe("footprintOutlineRect", () => {
