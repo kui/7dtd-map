@@ -1,4 +1,5 @@
 import { describe, expect, test } from "vitest";
+import { buildTileIndex, footprintColorHex } from "../lib/footprint-color.ts";
 import {
   footprintOutlineRect,
   footprintOutlineWidth,
@@ -24,6 +25,17 @@ describe("footprintOutlineRect", () => {
     const lineWidth = 8;
     const rect = footprintOutlineRect("#ffffff", footprint, lineWidth);
     expect(rect).toEqual({ x: 96, y: 196, width: 33, height: 48 });
+  });
+
+  test("outlines a wilderness prefab in its actual footprint colour", () => {
+    const prefab = { name: "cabin_01", x: 0, y: 0, z: 0, yIsGroundLevel: true };
+    const color = footprintColorHex(
+      prefab,
+      buildTileIndex([prefab]),
+      { cabin_01: 1 },
+      {},
+    );
+    expect(footprintOutlineRect(color, footprint, 8)).not.toBeNull();
   });
 
   test.each(["#00ffff", "#bfbfbf", "#994d4d"])(
