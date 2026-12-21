@@ -8,7 +8,8 @@ const MOUSE_BUTTON_BITMASK = {
   center: 0b00000100,
 };
 
-const GROUND_PLANE = new three.Plane(new three.Vector3(0, 1, 0), 0);
+const UP = new three.Vector3(0, 1, 0);
+const GROUND_PLANE = new three.Plane(UP, 0);
 const TILT_AXIS = new three.Vector3(1, 0, 0);
 const TILT_REFERENCE = new three.Vector3(0, 0, 1);
 /** 90° in radians. */
@@ -100,6 +101,8 @@ export function mapCameraKey(event: KeyEventLike): CameraKeyAction {
 
 interface CameraControllerOptions {
   onToggleHelp?: () => void;
+  /** Elevation of the terrain hit by a world-space ray, or null on a miss. */
+  terrainElevationAt?: (ray: three.Ray) => number | null;
 }
 
 export class TerrainViewerCameraController {
@@ -120,10 +123,13 @@ export class TerrainViewerCameraController {
   #drag = {
     /** Client coordinates up to which the drag is already in `pan`. */
     last: null as { x: number; y: number } | null,
+    /** Horizontal plane at the grabbed elevation. */
+    plane: new three.Plane(UP, 0),
     /** World-space camera translation awaiting the next `update()`. */
     pan: new three.Vector3(),
   };
   #raycaster = new three.Raycaster();
+  #terrainElevationAt: (ray: three.Ray) => number | null;
 
   /** Reusable temporary vectors and ray to avoid per-frame heap allocation. */
   #cameraWork = {
@@ -156,6 +162,7 @@ export class TerrainViewerCameraController {
   ) {
     this.#canvas = canvas;
     this.camera = camera;
+    this.#terrainElevationAt = options.terrainElevationAt ?? (() => null);
 
     canvas.addEventListener("keydown", (event) => {
       this.#panBoost = event.shiftKey ? PAN_BOOST_MULTIPLIER : 1;
@@ -203,8 +210,8 @@ export class TerrainViewerCameraController {
     // WHY: a drag can end without a mouseup reaching the page (e.g. Alt+Tab), so drop its position on any later press elsewhere or move without the button.
     globalThis.addEventListener("mousedown", (event) => {
       if (event.button !== 0) return;
-      this.#drag.last =
-        event.target === canvas ? { x: event.clientX, y: event.clientY } : null;
+      if (event.target === canvas) this.#grab(event.clientX, event.clientY);
+      else this.#drag.last = null;
     });
     globalThis.addEventListener("mousemove", (event) => {
       if ((event.buttons & MOUSE_BUTTON_BITMASK.left) === 0) {
@@ -277,21 +284,27 @@ export class TerrainViewerCameraController {
     }
   }
 
+  /** Starts a drag at the terrain under the cursor, or at y=0 off the terrain. */
+  #grab(x: number, y: number): void {
+    this.#drag.last = { x, y };
+    const ray = this.#cursorRay(x, y);
+    this.#drag.plane.constant = -(this.#terrainElevationAt(ray) ?? 0);
+  }
+
   /** Queues the pan that keeps the grabbed ground point under the cursor. */
   #dragTo(x: number, y: number): void {
     const { last, pan } = this.#drag;
+    if (last === null) {
+      this.#grab(x, y);
+      return;
+    }
     this.#drag.last = { x, y };
-    if (last === null) return;
     const from = this.#projectCursor(last.x, last.y, this.#cameraWork.dragFrom);
     const to = this.#projectCursor(x, y, this.#cameraWork.dragTo);
     pan.add(from).sub(to);
   }
 
-  #projectCursor(
-    clientX: number,
-    clientY: number,
-    target: three.Vector3,
-  ): three.Vector3 {
+  #cursorRay(clientX: number, clientY: number): three.Ray {
     const ndc = cursorToNdc(
       this.#canvas,
       clientX,
@@ -299,12 +312,20 @@ export class TerrainViewerCameraController {
       this.#cameraWork.cursorNdc,
     );
     this.#raycaster.setFromCamera(ndc, this.camera);
-    const { ray } = this.#raycaster;
-    // WHY: rays near or above the horizon hit the ground absurdly far away or never. Nothing is drawn past the far plane, so stopping there keeps the pan finite without affecting visible ground.
+    return this.#raycaster.ray;
+  }
+
+  #projectCursor(
+    clientX: number,
+    clientY: number,
+    target: three.Vector3,
+  ): three.Vector3 {
+    const ray = this.#cursorRay(clientX, clientY);
+    // WHY: rays near or above the horizon hit the plane absurdly far away or never. Nothing is drawn past the far plane, so stopping there keeps the pan finite without affecting visible ground.
     const toFarPlane =
       this.camera.far / ray.direction.dot(this.#cameraWork.direction);
-    const toGround = ray.distanceToPlane(GROUND_PLANE) ?? Infinity;
-    return ray.at(Math.min(toGround, toFarPlane), target);
+    const toPlane = ray.distanceToPlane(this.#drag.plane) ?? Infinity;
+    return ray.at(Math.min(toPlane, toFarPlane), target);
   }
 
   #applyDragPan(): void {

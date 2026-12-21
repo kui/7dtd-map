@@ -31,6 +31,7 @@ import {
 } from "./terrain-viewer/prefab-boxes.ts";
 import { buildTileIndex, footprintColorRgb } from "../lib/footprint-color.ts";
 import { EXCLUDED_NAME_FRAGMENTS } from "../lib/prefab-hit-index.ts";
+import { terrainHitElevation } from "./terrain-viewer/terrain-hit.ts";
 import { cursorToNdc } from "./terrain-viewer/cursor-ndc.ts";
 import { TerrainViewerHoverController } from "./terrain-viewer/hover-controller.ts";
 
@@ -79,7 +80,7 @@ export class TerrainViewer {
   #renderer: three.WebGLRenderer;
   #cameraController: TerrainViewerCameraController;
   #scene: three.Scene;
-  #terrain: three.Mesh | null = null;
+  #terrain: three.Mesh<three.PlaneGeometry> | null = null;
   #terrainSize: ThreePlaneSize = threePlaneSize(1, 1);
   #animationRequestId: number | null = null;
   #signSprites: MarkerSprites | null = null;
@@ -174,7 +175,11 @@ export class TerrainViewer {
     this.#cameraController = new TerrainViewerCameraController(
       doms.output,
       new three.PerspectiveCamera(),
-      { onToggleHelp: () => this.#toggleHelp() },
+      {
+        onToggleHelp: () => this.#toggleHelp(),
+        terrainElevationAt: (ray) =>
+          this.#terrain && terrainHitElevation(this.#terrain.geometry, ray),
+      },
     );
     this.#hover = new TerrainViewerHoverController(
       doms.output,
