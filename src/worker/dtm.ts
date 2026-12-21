@@ -6,10 +6,10 @@ import type { DtmOutputMessage } from "./types.ts";
 
 handleOneshotWorker<void, DtmOutputMessage>(
   () => readDtmBlockRaw(),
-  (buf) => (buf ? [buf.buffer as ArrayBuffer] : []),
+  (buf) => (buf ? [buf.buffer] : []),
 );
 
-async function readDtmBlockRaw(): Promise<Uint8Array | null> {
+async function readDtmBlockRaw(): Promise<Uint8Array<ArrayBuffer> | null> {
   const workspace = await storage.workspaceDir();
   const file = await workspace.get("dtm_block.raw.gz");
   if (!file) return null;

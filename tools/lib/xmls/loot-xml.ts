@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { parse as parseXml } from "@libs/xml";
-import { toArray, vanillaDir } from "../utils.ts";
+import { isRecord, toArray, vanillaDir } from "../utils.ts";
 
 const LOOT_XML = vanillaDir("Data", "Config", "loot.xml");
 
@@ -47,12 +47,12 @@ export interface LootGroup extends LootTable {
 }
 
 function isRawLootXml(value: unknown): value is RawLootXml {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
-  const containers = v["lootcontainers"];
-  if (typeof containers !== "object" || containers === null) return false;
-  const c = containers as Record<string, unknown>;
-  return Array.isArray(c["lootgroup"]) && Array.isArray(c["lootcontainer"]);
+  return (
+    isRecord(value) &&
+    isRecord(value["lootcontainers"]) &&
+    Array.isArray(value["lootcontainers"]["lootgroup"]) &&
+    Array.isArray(value["lootcontainers"]["lootcontainer"])
+  );
 }
 
 export async function loadLoot(

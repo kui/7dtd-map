@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { parse as parseXml } from "@libs/xml";
-import { vanillaDir } from "../utils.ts";
+import { isRecord, vanillaDir } from "../utils.ts";
 
 const MATERIALS_XML = vanillaDir("Data", "Config", "materials.xml");
 
@@ -26,11 +26,11 @@ export interface Material {
 }
 
 function isRawMaterialsXml(value: unknown): value is RawMaterialsXml {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
-  const materials = v["materials"];
-  if (typeof materials !== "object" || materials === null) return false;
-  return Array.isArray((materials as Record<string, unknown>)["material"]);
+  return (
+    isRecord(value) &&
+    isRecord(value["materials"]) &&
+    Array.isArray(value["materials"]["material"])
+  );
 }
 
 export async function loadMaterials(

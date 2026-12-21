@@ -113,4 +113,17 @@ describe("Dtm.writeY", () => {
     );
     expect(() => dtm.writeY(geo)).toThrow("Unexpected item size");
   });
+
+  it("throws when the position attribute is not a Float32Array", () => {
+    const geo = new three.PlaneGeometry(1, 1);
+    geo.setAttribute(
+      "position",
+      new three.BufferAttribute(new Float64Array(12), 3),
+    );
+    const dtm = new Dtm(
+      new Uint8Array(4),
+      gameMapSize({ width: 2, height: 2 }),
+    );
+    expect(() => dtm.writeY(geo)).toThrow("Unexpected array type");
+  });
 });

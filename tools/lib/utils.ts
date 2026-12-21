@@ -38,12 +38,16 @@ export async function globFiles(
     .toSorted();
 }
 
+export function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+export function isStringMap(v: unknown): v is Record<string, string> {
+  return isRecord(v) && Object.values(v).every((e) => typeof e === "string");
+}
+
 export function isErrnoException(e: unknown): e is NodeJS.ErrnoException {
-  return (
-    typeof e === "object" &&
-    e !== null &&
-    typeof (e as NodeJS.ErrnoException).code === "string"
-  );
+  return isRecord(e) && typeof e["code"] === "string";
 }
 
 export function requireNonnull<T>(

@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { isTriple } from "../../lib/type-guards.ts";
 import { parseNim } from "./nim-parser.ts";
 import { parseTts } from "./tts-parser.ts";
 import { isPrefabPropertyValue, parsePrefabXml } from "./xmls/prefab-xml.ts";
@@ -254,8 +255,9 @@ function parseCsvField<T>(
 
 function parseTriple(raw: string, kind: string): [number, number, number] {
   const t = raw.split(",").map((s) => parseInt(s, 10));
-  if (t.length !== 3) throw new Error(`Invalid sleeper volume ${kind}: ${raw}`);
-  return t as [number, number, number];
+  if (!isTriple(t) || !t.every((n) => Number.isFinite(n)))
+    throw new Error(`Invalid sleeper volume ${kind}: ${raw}`);
+  return t;
 }
 
 export function buildSleeperVolumes(

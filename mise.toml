@@ -81,6 +81,7 @@ run = "node tools/generate-prefab-properties-jsons.ts"
 sources = [
   "tools/generate-prefab-properties-jsons.ts",
   "tools/lib/**/*.ts",
+  "lib/type-guards.ts",
   "tools/vanilla/Data/Prefabs/*/*.xml",
   "tools/vanilla/Data/Config/rwgmixer.xml",
 ]
@@ -119,6 +120,7 @@ run = "node tools/generate-prefab-html.ts"
 sources = [
   "tools/generate-prefab-html.ts",
   "tools/lib/**/*.ts",
+  "lib/type-guards.ts",
   "tools/vanilla/Data/Prefabs/*/*.xml",
   "tools/vanilla/Data/Prefabs/*/*.blocks.nim",
   "tools/vanilla/Data/Prefabs/*/*.tts",

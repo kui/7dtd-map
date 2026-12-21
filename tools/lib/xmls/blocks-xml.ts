@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { parse as parseXml } from "@libs/xml";
 import {
   buildArrayMapByEntries,
+  isRecord,
   requireNonnull,
   toArray,
   vanillaDir,
@@ -84,11 +85,11 @@ export type Harvest = {
 };
 
 function isRawBlocksXml(value: unknown): value is RawBlocksXml {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
-  const blocks = v["blocks"];
-  if (typeof blocks !== "object" || blocks === null) return false;
-  return Array.isArray((blocks as Record<string, unknown>)["block"]);
+  return (
+    isRecord(value) &&
+    isRecord(value["blocks"]) &&
+    Array.isArray(value["blocks"]["block"])
+  );
 }
 
 /**

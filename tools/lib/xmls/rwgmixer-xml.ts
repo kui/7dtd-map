@@ -1,5 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { parse as parseXml } from "@libs/xml";
+import { isTriple } from "../../../lib/type-guards.ts";
+import { isRecord, toArray } from "../utils.ts";
 
 export interface District {
   name: string;
@@ -17,16 +19,48 @@ interface RawDistrict {
   property?: RawProperty | RawProperty[];
 }
 
-function asArray<T>(v: T | T[] | undefined): T[] {
-  if (v === undefined) return [];
-  return Array.isArray(v) ? v : [v];
+interface RawRwgmixerXml {
+  rwgmixer: { district: RawDistrict | RawDistrict[] };
 }
 
-function parsePreviewColor(raw: string): [number, number, number] | null {
+function parsePreviewColor(raw: string): [number, number, number] {
   const parts = raw.split(",").map((s) => parseFloat(s.trim()));
-  return parts.length === 3 && parts.every((n) => Number.isFinite(n))
-    ? (parts as [number, number, number])
-    : null;
+  if (!isTriple(parts) || !parts.every((n) => Number.isFinite(n))) {
+    throw new Error(`Invalid preview_color: ${raw}`);
+  }
+  return parts;
+}
+
+function isRawProperty(v: unknown): v is RawProperty {
+  return (
+    isRecord(v) &&
+    typeof v["@name"] === "string" &&
+    typeof v["@value"] === "string"
+  );
+}
+
+function isRawDistrict(v: unknown): v is RawDistrict {
+  return (
+    isRecord(v) &&
+    typeof v["@name"] === "string" &&
+    v["@name"] !== "" &&
+    (v["property"] === undefined || isOneOrMany(v["property"], isRawProperty))
+  );
+}
+
+function isRawRwgmixerXml(v: unknown): v is RawRwgmixerXml {
+  return (
+    isRecord(v) &&
+    isRecord(v["rwgmixer"]) &&
+    isOneOrMany(v["rwgmixer"]["district"], isRawDistrict)
+  );
+}
+
+function isOneOrMany<T>(
+  v: unknown,
+  isItem: (item: unknown) => item is T,
+): v is T | T[] {
+  return Array.isArray(v) ? v.every(isItem) : isItem(v);
 }
 
 /**
@@ -37,18 +71,17 @@ function parsePreviewColor(raw: string): [number, number, number] | null {
  * callers can decide whether to fall back to a default.
  */
 export async function parseRwgmixerXml(fileName: string): Promise<District[]> {
-  const parsed = parseXml(await readFile(fileName, "utf8")) as {
-    rwgmixer?: { district?: RawDistrict | RawDistrict[] };
-  };
-  const rawDistricts = asArray(parsed.rwgmixer?.district);
-  return rawDistricts.flatMap<District>((d) => {
-    const name = d["@name"];
-    if (!name) return [];
-    const props = asArray(d.property);
-    const colorProp = props.find((p) => p["@name"] === "preview_color");
-    const previewColor = colorProp
-      ? parsePreviewColor(colorProp["@value"])
-      : null;
-    return { name, previewColor };
+  const parsed = parseXml(await readFile(fileName, "utf8"));
+  if (!isRawRwgmixerXml(parsed)) {
+    throw new Error(`Unexpected structure in ${fileName}`);
+  }
+  return toArray(parsed.rwgmixer.district).map((d) => {
+    const color = toArray(d.property).find(
+      (p) => p["@name"] === "preview_color",
+    );
+    return {
+      name: d["@name"],
+      previewColor: color ? parsePreviewColor(color["@value"]) : null,
+    };
   });
 }
