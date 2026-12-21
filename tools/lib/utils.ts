@@ -35,7 +35,7 @@ export async function globFiles(
   return entries
     .filter((e) => e.isFile())
     .map((e) => path.resolve(root, e.parentPath, e.name))
-    .sort();
+    .toSorted();
 }
 
 export function isErrnoException(e: unknown): e is NodeJS.ErrnoException {
@@ -68,40 +68,34 @@ export function handleMain(main: Promise<number>): void {
 export async function writeJsonFile(
   file: string,
   json: unknown,
-  options: { collapseLeafArrays?: boolean; compact?: boolean } = {},
+  options: { compact?: boolean } = {},
 ) {
-  let body: string;
-  if (options.compact) {
-    body = compactStringify(json, options.collapseLeafArrays ?? false);
-  } else {
-    body = JSON.stringify(json, null, "\t");
-    if (options.collapseLeafArrays) body = collapseLeafArrays(body);
-  }
+  const body = options.compact
+    ? compactStringify(json)
+    : JSON.stringify(json, null, "\t");
   await fs.promises.writeFile(file, body);
   console.log("Write %s", file);
 }
 
 /**
- * Serializes JSON with the same line structure as `JSON.stringify(json,
- * null, "\t")` so diffs stay per-entry, but without indentation or
- * spaces after `":"` and `","`.
+ * Serializes JSON one entry per line so diffs stay per-entry, without
+ * indentation or spaces. Arrays of primitives stay on a single line.
  */
-function compactStringify(value: unknown, collapseLeafArrays: boolean): string {
+function compactStringify(value: unknown): string {
   if (isJsonPrimitive(value)) return JSON.stringify(value);
   if (Array.isArray(value)) {
     if (value.length === 0) return "[]";
-    if (collapseLeafArrays && value.every(isJsonPrimitive)) {
+    if (value.every(isJsonPrimitive)) {
       return `[${value.map((v) => JSON.stringify(v)).join(",")}]`;
     }
-    const items = value.map((v) => compactStringify(v, collapseLeafArrays));
+    const items = value.map((v) => compactStringify(v));
     return `[\n${items.join(",\n")}\n]`;
   }
   if (typeof value === "object" && value !== null) {
     const entries = Object.entries(value);
     if (entries.length === 0) return "{}";
     const items = entries.map(
-      ([k, v]) =>
-        `${JSON.stringify(k)}:${compactStringify(v, collapseLeafArrays)}`,
+      ([k, v]) => `${JSON.stringify(k)}:${compactStringify(v)}`,
     );
     return `{\n${items.join(",\n")}\n}`;
   }
@@ -114,24 +108,6 @@ function isJsonPrimitive(value: unknown): boolean {
     typeof value === "string" ||
     typeof value === "number" ||
     typeof value === "boolean"
-  );
-}
-
-/**
- * Folds tab-indented arrays of primitives onto a single line so callers
- * like the mesh-sizes table render as `"name": [w, d]` instead of
- * spanning four lines. Only matches JSON primitives (numbers, strings,
- * booleans, null), so structured elements stay pretty-printed.
- */
-function collapseLeafArrays(body: string): string {
-  const primitive = `(?:-?\\d+(?:\\.\\d+)?|"(?:[^"\\\\]|\\\\.)*"|true|false|null)`;
-  const re = new RegExp(
-    `\\[\\n\\s*(${primitive}(?:,\\n\\s*${primitive})*)\\n\\s*\\]`,
-    "g",
-  );
-  return body.replace(
-    re,
-    (_, inner: string) => `[${inner.split(/,\s*\n\s*/).join(", ")}]`,
   );
 }
 

@@ -233,7 +233,7 @@ export class Blocks {
     if (!extendsProp) return null;
 
     const excludedPropNames =
-      extendsProp.param1?.split(",").map((p) => p.trim()) ?? [];
+      extendsProp.param1?.split(",").map((name) => name.trim()) ?? [];
     if (excludedPropNames.includes(propertyName)) return null;
 
     const parent = this.#blocks.get(extendsProp.value);
