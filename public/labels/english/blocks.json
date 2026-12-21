@@ -4825,7 +4825,7 @@
 	"keyRackWood01": "Wood Key Rack",
 	"keystoneBlock": "Land Claim Block",
 	"keystoneBlockBroken": "Land Claim Block Broken",
-	"keystoneBlockDesc": "A placed land claim block will protect an area from other players in PVP and prevent zombie respawns. The placement box shows the size of the area. Up to three land claims can be placed.",
+	"keystoneBlockDesc": "A placed land claim block will protect an area from other players in PVP and prevent zombie respawns. The placement box shows the size of the area. Up to five land claims can be placed.",
 	"ladderMetal": "Iron Ladder",
 	"ladderMetalDesc": "A metal ladder piece. Face a wall and place the ladder by using the secondary action.",
 	"ladderSteel": "Steel Ladder",
