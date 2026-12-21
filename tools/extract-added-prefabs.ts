@@ -4,6 +4,7 @@ import * as path from "node:path";
 import {
   handleMain,
   isErrnoException,
+  isStringMap,
   projectRoot,
   publishDir,
   writeJsonFile,
@@ -102,15 +103,10 @@ async function readExistingOutput(
   }
 
   const json: unknown = JSON.parse(text);
-  if (
-    json === null ||
-    typeof json !== "object" ||
-    Array.isArray(json) ||
-    !Object.values(json).every((v) => typeof v === "string")
-  ) {
+  if (!isStringMap(json)) {
     throw new Error(`${outputPath} is not a flat string-to-string map`);
   }
-  return json as { [prefabName: string]: string };
+  return json;
 }
 
 handleMain(main());

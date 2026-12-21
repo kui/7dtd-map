@@ -3,6 +3,7 @@ import type { PrefabsHandler } from "./prefabs-handler.ts";
 import type { MarkerStore } from "./marker-store.ts";
 import type { FileHandler } from "./file-handler.ts";
 import type { Prefab } from "../types/7dtdmap.ts";
+import { isOneOf } from "../../lib/type-guards.ts";
 
 interface Doms {
   canvas: HTMLCanvasElement;
@@ -36,7 +37,6 @@ const DEPENDENT_FILES = [
   "splat4.png",
   "radiation.png",
 ] as const;
-type DependentFile = (typeof DEPENDENT_FILES)[number];
 
 export class MapCanvasHandler {
   constructor(
@@ -124,12 +124,7 @@ export class MapCanvasHandler {
       worker.postMessage({ markerCoords: coords });
     });
     fileHandler.addListener((fileNames) => {
-      const invalidate: DependentFile[] = [];
-      for (const n of fileNames) {
-        if (DEPENDENT_FILES.includes(n as DependentFile)) {
-          invalidate.push(n as DependentFile);
-        }
-      }
+      const invalidate = fileNames.filter((n) => isOneOf(DEPENDENT_FILES, n));
       if (invalidate.length === 0) return;
       worker.postMessage({ invalidate });
     });

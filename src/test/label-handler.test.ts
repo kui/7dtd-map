@@ -118,6 +118,29 @@ describe("LabelHandler", () => {
     expect(h.language).toBe("french");
   });
 
+  it("falls back to navigator language when localStorage holds an unknown language", () => {
+    storage.setItem("language", "klingon");
+    const sel = new FakeSelect();
+    const h = new LabelHandler(
+      { language: sel as unknown as HTMLSelectElement },
+      "/labels",
+      ["ja"],
+    );
+    expect(h.language).toBe("japanese");
+    expect(storage.getItem("language")).toBe("japanese");
+  });
+
+  it("reads an unknown select value as the default language", () => {
+    const sel = new FakeSelect();
+    const h = new LabelHandler(
+      { language: sel as unknown as HTMLSelectElement },
+      "/labels",
+      ["ja"],
+    );
+    sel.value = "klingon";
+    expect(h.language).toBe("english");
+  });
+
   it("does not fire the listener during construction", async () => {
     const sel = new FakeSelect();
     const h = new LabelHandler(

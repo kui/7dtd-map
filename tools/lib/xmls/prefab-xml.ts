@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { parse as parseXml } from "@libs/xml";
+import { isRecord } from "../utils.ts";
 
 interface RawPrefabXml {
   prefab: {
@@ -56,13 +57,11 @@ function isRawClass(p: unknown): p is RawPrefabPropertyClass {
 }
 
 function isRawPrefabXml(value: unknown): value is RawPrefabXml {
-  if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
-  const prefab = v["prefab"];
-  if (typeof prefab !== "object" || prefab === null) return false;
-  const property = (prefab as Record<string, unknown>)["property"];
-  if (Array.isArray(property)) return true;
-  return isRawValue(property) || isRawClass(property);
+  if (!isRecord(value) || !isRecord(value["prefab"])) return false;
+  const { property } = value["prefab"];
+  return (
+    Array.isArray(property) || isRawValue(property) || isRawClass(property)
+  );
 }
 
 function toEntry(raw: unknown): ParsedPrefabProperty {

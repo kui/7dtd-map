@@ -2,7 +2,12 @@ import process from "node:process";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import { globFiles, isErrnoException, program } from "../lib/utils.ts";
+import {
+  globFiles,
+  isErrnoException,
+  isStringMap,
+  program,
+} from "../lib/utils.ts";
 import { describe, expect, it } from "vitest";
 
 describe("globFiles", () => {
@@ -59,5 +64,15 @@ describe("program", () => {
     } finally {
       process.argv = saved;
     }
+  });
+});
+
+describe("isStringMap", () => {
+  it.each([[{}], [{ a: "b" }]])("accepts %j", (v) => {
+    expect(isStringMap(v)).toBe(true);
+  });
+
+  it.each([[null], ["a"], [["a"]], [{ a: "b", c: 1 }]])("rejects %j", (v) => {
+    expect(isStringMap(v)).toBe(false);
   });
 });

@@ -1,3 +1,4 @@
+import { isOneOf } from "../../lib/type-guards.ts";
 import { requireNonnull, requireType } from "../lib/utils.ts";
 
 const STATUS = ["dragover", "processing", "error"] as const;
@@ -15,9 +16,10 @@ export class DialogHandler {
     this.#doms = doms;
     this.#radioList = requireType(
       requireNonnull(
-        (
-          doms.dialog.querySelector("#dialog-active") as HTMLFormElement
-        )?.elements.namedItem("active-section"),
+        requireType(
+          doms.dialog.querySelector("#dialog-active"),
+          HTMLFormElement,
+        ).elements.namedItem("active-section"),
         () => "Unexpected dialog content",
       ),
       RadioNodeList,
@@ -40,11 +42,9 @@ export class DialogHandler {
   }
 
   get state() {
-    if (STATUS.includes(this.#radioList.value as (typeof STATUS)[number])) {
-      return this.#radioList.value as (typeof STATUS)[number];
-    } else {
-      throw Error(`Unexpected state: ${this.#radioList.value}`);
-    }
+    const { value } = this.#radioList;
+    if (isOneOf(STATUS, value)) return value;
+    throw Error(`Unexpected state: ${value}`);
   }
   set state(state: (typeof STATUS)[number]) {
     this.#radioList.value = state;

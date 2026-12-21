@@ -81,14 +81,10 @@ export class Processor<T extends keyof typeof FILE_PROCESS_RULES> {
   }
 }
 
-export const WORLD_FILE_NAMES = new Set(Object.keys(FILE_PROCESS_RULES)) as Set<
-  keyof typeof FILE_PROCESS_RULES
->;
-
 export function isWorldFileName(
   name: string,
 ): name is keyof typeof FILE_PROCESS_RULES {
-  return WORLD_FILE_NAMES.has(name as keyof typeof FILE_PROCESS_RULES);
+  return Object.hasOwn(FILE_PROCESS_RULES, name);
 }
 
 export const MAP_FILE_NAMES = new Set(
@@ -96,7 +92,8 @@ export const MAP_FILE_NAMES = new Set(
 );
 
 export function isMapFileName(name: string): name is MapFileName {
-  return MAP_FILE_NAMES.has(name as MapFileName);
+  const names: ReadonlySet<string> = MAP_FILE_NAMES;
+  return names.has(name);
 }
 
 export function getMapFileName(name: WorldFileName): MapFileName {
@@ -119,12 +116,7 @@ export const PREFER_WORLD_FILE_NAMES = {
  */
 export function filterWorldFileNames(names: string[]): WorldFileName[] {
   const n = names.filter(isWorldFileName);
-  return n.filter(
-    (f) =>
-      !n.includes(
-        PREFER_WORLD_FILE_NAMES[f as keyof typeof PREFER_WORLD_FILE_NAMES],
-      ),
-  );
+  return n.filter((f) => !hasPreferWorldFileNameIn(f, n));
 }
 
 /**
@@ -136,12 +128,8 @@ export function hasPreferWorldFileNameIn(
   name: string,
   files: string[],
 ): boolean {
-  return (
-    name in PREFER_WORLD_FILE_NAMES &&
-    files.includes(
-      PREFER_WORLD_FILE_NAMES[name as keyof typeof PREFER_WORLD_FILE_NAMES],
-    )
-  );
+  const preferred = getPreferWorldFileName(name);
+  return preferred !== undefined && files.includes(preferred);
 }
 
 export function getPreferWorldFileName(name: string): string | undefined {

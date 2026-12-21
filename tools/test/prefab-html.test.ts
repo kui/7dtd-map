@@ -60,6 +60,15 @@ describe("buildSleeperVolumes", () => {
     expect(buildSleeperVolumes([])).toEqual([]);
   });
 
+  it.each(["1,2", "1,x,3"])("throws on the volume size %s", (size) => {
+    const props = baseProps().map((p) =>
+      p.name === "SleeperVolumeSize" ? { ...p, value: `${size}#4,5,6` } : p,
+    );
+    expect(() => buildSleeperVolumes(props)).toThrow(
+      `Invalid sleeper volume size: ${size}`,
+    );
+  });
+
   it("throws the original message when SleeperVolumeFlags is missing", () => {
     // INVARIANT: error message texts are part of the contract and must not regress.
     const props = baseProps().filter((p) => p.name !== "SleeperVolumeFlags");

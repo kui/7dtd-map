@@ -1,4 +1,5 @@
 import type { Prefab } from "../types/7dtdmap.ts";
+import { isTriple } from "../../lib/type-guards.ts";
 import * as storage from "./storage.ts";
 
 export type DifficultyIndex = 0 | 1 | 2 | 3 | 4 | 5;
@@ -41,12 +42,12 @@ export function decorationToPrefab(e: {
   if (name === null || positionAttr === null) return null;
   const nums = positionAttr.split(",").map((s) => parseInt(s, 10));
   // WHY: a malformed position is a corrupt World File. Fail loudly instead of coercing to NaN or silently dropping the prefab.
-  if (nums.length !== 3 || !nums.every((n) => Number.isFinite(n))) {
+  if (!isTriple(nums) || !nums.every((n) => Number.isFinite(n))) {
     throw new Error(
       `Invalid decoration position "${positionAttr}" for prefab "${name}"`,
     );
   }
-  const [x, y, z] = nums as [number, number, number];
+  const [x, y, z] = nums;
   const rotationAttr = e.getAttribute("rotation");
   const rotation = rotationAttr === null ? 0 : parseInt(rotationAttr, 10);
   const yIsGroundLevel = e.getAttribute("y_is_groundlevel") === "true";
