@@ -1,5 +1,19 @@
 #!/bin/sh
 set -e
+# Without rename detection, renaming or moving away a frozen file shows as a deletion.
+frozen=$(git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=DMT -- public/old/)
+if [ -n "$frozen" ]; then
+  cat >&2 <<EOF
+pre-commit: public/old/ holds frozen snapshots of previous major releases.
+These existing files must not be modified, deleted, renamed, or change type:
+
+$frozen
+
+In a major version upgrade, add a new public/old/<version>/ copy and include the
+edits to its nav and version banner in the same commit as the copy.
+EOF
+  exit 1
+fi
 staged=$(mktemp)
 trap 'rm -f "$staged"' EXIT
 git diff --cached --name-only --diff-filter=ACMR -z >"$staged"
