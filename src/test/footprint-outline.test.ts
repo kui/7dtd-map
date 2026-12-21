@@ -1,0 +1,35 @@
+import { describe, expect, test } from "vitest";
+import {
+  footprintOutlineRect,
+  footprintOutlineWidth,
+} from "../worker/lib/footprint-outline.ts";
+
+describe("footprintOutlineWidth", () => {
+  test.each([0.04, 0.12, 0.24])(
+    "is one canvas pixel on a zoomed-out map (scale %d)",
+    (scale) => {
+      expect(footprintOutlineWidth(scale) * scale).toBeCloseTo(1);
+    },
+  );
+
+  test("grows with the map once zoomed in", () => {
+    expect(footprintOutlineWidth(1)).toBe(2);
+  });
+});
+
+describe("footprintOutlineRect", () => {
+  const footprint = { x: 100, y: 200, width: 25, height: 40 };
+
+  test("keeps the whole line outside a white footprint", () => {
+    const lineWidth = 8;
+    const rect = footprintOutlineRect("#ffffff", footprint, lineWidth);
+    expect(rect).toEqual({ x: 96, y: 196, width: 33, height: 48 });
+  });
+
+  test.each(["#00ffff", "#bfbfbf", "#994d4d"])(
+    "leaves %s footprints without an outline",
+    (color) => {
+      expect(footprintOutlineRect(color, footprint, 8)).toBeNull();
+    },
+  );
+});

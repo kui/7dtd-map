@@ -22,6 +22,11 @@ import {
   footprintColorHex,
   type TileIndex,
 } from "../../lib/footprint-color.ts";
+import {
+  FOOTPRINT_OUTLINE_COLOR,
+  footprintOutlineRect,
+  footprintOutlineWidth,
+} from "./footprint-outline.ts";
 
 export default class MapRenderer {
   brightness = "100%";
@@ -203,6 +208,8 @@ export default class MapRenderer {
     // WHY: batch fill and stroke rects by colour into Path2D objects so each unique colour costs only one fill and one stroke draw call. A Chrome trace showed CrGpuMain tasks of 300 to 865 ms during footprint redraws with per-prefab calls, stalling the compositor.
     const fillPaths = new Map<string, Path2D>();
     const strokePaths = new Map<string, Path2D>();
+    const outlinePath = new Path2D();
+    const outlineWidth = footprintOutlineWidth(this.scale);
 
     for (const prefab of this.allPrefabs) {
       if (
@@ -229,6 +236,15 @@ export default class MapRenderer {
         districtColors,
       );
 
+      const outline = footprintOutlineRect(
+        color,
+        { x: cx, y: cy - d, width: w, height: d },
+        outlineWidth,
+      );
+      if (outline) {
+        outlinePath.rect(outline.x, outline.y, outline.width, outline.height);
+      }
+
       const fillColor = withAlpha(color, 0.5);
       let fp = fillPaths.get(fillColor);
       if (!fp) {
@@ -247,6 +263,11 @@ export default class MapRenderer {
       }
       sp.rect(cx + half, cy - d + half, iw, id);
     }
+
+    // WHY: drawn first so an outline spilling onto a neighbouring footprint stays under that neighbour's own colour.
+    context.lineWidth = outlineWidth;
+    context.strokeStyle = FOOTPRINT_OUTLINE_COLOR;
+    context.stroke(outlinePath);
 
     for (const [fillColor, path] of fillPaths) {
       context.fillStyle = fillColor;
