@@ -22,6 +22,29 @@ jobs:
       - uses: jdx/mise-action@v5
       - run: npm ci
       - run: npm run ci
+  # WHY: advisory, so no other job `needs` it; surviving mutants are reported
+  # in the job summary and do not fail it.
+  mutation-test:
+    if: github.actor != 'dependabot[bot]' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # WHY: the merge base with master needs the commits, not every old blob.
+          fetch-depth: 0
+          filter: blob:none
+      - uses: jdx/mise-action@v5
+      - run: npm ci
+      - run: npm run --silent mutation:diff -- origin/master | tee mutation.log
+        shell: bash
+      - if: always()
+        run: |
+          {
+            echo '```'
+            sed 's/\x1b\[[0-9;]*m//g' mutation.log
+            echo '```'
+          } >>"$GITHUB_STEP_SUMMARY"
   merge-dependabot-pr:
     if: github.actor == 'dependabot[bot]' && startsWith(github.ref, 'refs/heads/dependabot/')
     needs: node-run-ci

@@ -75,6 +75,22 @@ This runs `mise run --continue-on-error ci`. Lint, ast-grep, format check, type
 check, and unit tests run in parallel, up to mise's `jobs` setting (default 4).
 The e2e tests run after them. Every failing check is reported.
 
+## Mutation testing
+
+```
+npm run mutation:diff
+```
+
+[Stryker](https://stryker-mutator.io/docs/stryker-js/introduction/) breaks the
+lines changed since the merge base with `origin/master`, one at a time, and
+lists each change that no unit test notices ("Survived" or "NoCoverage"). Pass
+another base with `npm run mutation:diff -- <ref>`, or run `npm run mutation` to
+cover every file listed in `stryker.config.json`.
+
+CI runs the same check on pushes to branches other than `master` and writes the
+result to the job summary. Surviving mutants do not fail CI: some of them do not
+change behavior and need no test.
+
 ## Serve pages for development
 
 ```

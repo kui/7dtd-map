@@ -7,6 +7,10 @@
 /public/**/*.js.map
 !/public/old/**
 
+# Stryker artifacts
+/.stryker-tmp
+/reports
+
 # Playwright artifacts
 /test-results
 /playwright-report
