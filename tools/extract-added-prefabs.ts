@@ -1,12 +1,15 @@
 import { execFileSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import * as path from "node:path";
+import process from "node:process";
+import { readGameVersion } from "./lib/game-version.ts";
 import {
   handleMain,
   isErrnoException,
   isStringMap,
   projectRoot,
   publishDir,
+  vanillaDir,
   writeJsonFile,
 } from "./lib/utils.ts";
 
@@ -18,9 +21,9 @@ import {
  * (names at the previous version's `ref`), not from a single tagged
  * snapshot.
  *
- * The last entry is the in-progress version. Its `ref` stays `"HEAD"`
- * until that version is tagged. On release, change it to the new tag
- * and append a new in-progress entry for the version after it.
+ * The last entry is the version the current data comes from, with its
+ * `ref` at `"HEAD"`. When the game moves to another version, change that
+ * `ref` to the version's tag and append an entry for the new version.
  */
 const VERSIONS: readonly { version: string; ref: string }[] = [
   { version: "2.6", ref: "v2.6" },
@@ -35,6 +38,8 @@ const OUTPUT_FILE = "prefab-added-versions.json";
 const INDEX_JSON_PATH = "public/prefabs/index.json";
 
 async function main() {
+  await assertLatestVersionMatchesGame(VERSIONS.at(-1)?.version);
+
   const outputPath = path.join(publishDir(), OUTPUT_FILE);
   const recorded = await readExistingOutput(outputPath);
 
@@ -77,6 +82,28 @@ async function main() {
   return 0;
 }
 
+export async function assertLatestVersionMatchesGame(
+  latest: string | undefined,
+  gameDir = vanillaDir(),
+  platform: string = process.platform,
+): Promise<void> {
+  if (platform !== "win32") {
+    console.warn(
+      "WARNING: VERSIONS is not checked against the installed game on %s; " +
+        "make sure its last entry is the installed version",
+      platform,
+    );
+    return;
+  }
+  const gameVersion = await readGameVersion(gameDir);
+  if (latest !== gameVersion) {
+    throw new Error(
+      `The installed game is ${gameVersion}, but the last entry of VERSIONS ` +
+        `is ${String(latest)}; update VERSIONS in tools/extract-added-prefabs.ts`,
+    );
+  }
+}
+
 function readIndexJsonAt(ref: string): Set<string> {
   const stdout = execFileSync("git", ["show", `${ref}:${INDEX_JSON_PATH}`], {
     cwd: projectRoot(),
@@ -109,4 +136,4 @@ async function readExistingOutput(
   return json;
 }
 
-handleMain(main());
+if (import.meta.main) handleMain(main());
