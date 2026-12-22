@@ -23,7 +23,8 @@ import {
  *
  * The last entry is the version the current data comes from, with its
  * `ref` at `"HEAD"`. When the game moves to another version, change that
- * `ref` to the version's tag and append an entry for the new version.
+ * `ref` to the last commit with the old version's data (its tag, unless a
+ * later build changed the data) and append an entry for the new version.
  */
 export const VERSIONS: readonly { version: string; ref: string }[] = [
   { version: "2.6", ref: "v2.6" },
