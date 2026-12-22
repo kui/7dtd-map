@@ -12,8 +12,9 @@ if [ -n "$frozen" ]; then
     'edits to its nav and version banner in the same commit as the copy.' \
     '' \
     'Use `git commit --no-verify` only for a cleanup of the old snapshots that a' \
-    'maintainer decided on, or for a merge commit that brings one in. It also skips' \
-    'lint and type checks, so run `npm run ci` first.' >&2
+    'maintainer decided on, or to finish a conflicted merge that brings one in. It' \
+    'skips this whole hook, including lint, type checks and tests, so run' \
+    '`npm run ci` first.' >&2
   exit 1
 fi
 staged=$(mktemp)

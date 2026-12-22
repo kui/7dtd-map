@@ -37,7 +37,9 @@ Rules for AI agents working on this repository.
    - Only exception: in a major version upgrade, copy the current system into a
      new `public/old/<version>/` and edit only the nav / version banner in that
      new copy's top-level HTML, in the same commit as the copy. The pre-commit
-     hook rejects changes to files under `public/old/` that are already in `HEAD`.
+     hook rejects changes to files under `public/old/` that are already in
+     `HEAD`. A merge without conflicts is not checked, because git does not run
+     the hook for it.
    - Agents must not use `git commit --no-verify` unless the user explicitly
      instructs it.
 
