@@ -36,13 +36,15 @@ jobs:
           filter: blob:none
       - uses: jdx/mise-action@v5
       - run: npm ci
-      - run: npm run --silent mutation:diff -- origin/master | tee mutation.log
+      # WHY: with GITHUB_ACTIONS set, Vitest adds a report to the job summary for
+      # every mutant. `env:` cannot override GITHUB_* variables.
+      - run: env -u GITHUB_ACTIONS npm run --silent mutation:diff -- origin/master | tee mutation.log
         shell: bash
       - if: always()
         run: |
           {
             echo '```'
-            sed 's/\x1b\[[0-9;]*m//g' mutation.log
+            sed -E 's/\x1b\[[0-9;]*m//g; /^[0-9:]+ \([0-9]+\) INFO /d' mutation.log
             echo '```'
           } >>"$GITHUB_STEP_SUMMARY"
   merge-dependabot-pr:
