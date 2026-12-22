@@ -22,6 +22,8 @@ export interface MarkerPlacement {
 
 export interface MarkerSprites {
   object: three.Object3D;
+  /** Applies a new `spriteScale` (see `buildSignSprites`). */
+  setScale(spriteScale: number): void;
   dispose(): void;
 }
 
@@ -46,6 +48,7 @@ export function buildSignSprites(opts: {
   }
   return {
     object: group,
+    setScale: (s) => group.children.forEach((c) => c.scale.set(s, s, 1)),
     dispose: () => disposables.forEach((d) => d.dispose()),
   };
 }
@@ -66,6 +69,7 @@ export function buildFlagSprite(opts: {
   );
   return {
     object: sprite,
+    setScale: (s) => sprite.scale.set(s, s, 1),
     dispose: () => disposables.forEach((d) => d.dispose()),
   };
 }

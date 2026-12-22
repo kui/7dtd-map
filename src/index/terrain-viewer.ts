@@ -31,6 +31,7 @@ import {
 } from "./terrain-viewer/prefab-boxes.ts";
 import { buildTileIndex, footprintColorRgb } from "../lib/footprint-color.ts";
 import { EXCLUDED_NAME_FRAGMENTS } from "../lib/prefab-hit-index.ts";
+import { terrainHitElevation } from "./terrain-viewer/terrain-hit.ts";
 import { cursorToNdc } from "./terrain-viewer/cursor-ndc.ts";
 import { TerrainViewerHoverController } from "./terrain-viewer/hover-controller.ts";
 
@@ -175,7 +176,11 @@ export class TerrainViewer {
     this.#cameraController = new TerrainViewerCameraController(
       doms.output,
       new three.PerspectiveCamera(),
-      { onToggleHelp: () => this.#toggleHelp() },
+      {
+        onToggleHelp: () => this.#toggleHelp(),
+        terrainElevationAt: (ray) =>
+          this.#terrain && terrainHitElevation(this.#terrain.geometry, ray),
+      },
     );
     this.#hover = new TerrainViewerHoverController(
       doms.output,
@@ -188,6 +193,7 @@ export class TerrainViewer {
     });
     // WHY: the native <dialog> close event fires for Esc, programmatic close(), and form submit. Use it as the single teardown point so the render loop stops regardless of how the dialog was dismissed.
     doms.dialog.addEventListener("close", () => {
+      globalThis.removeEventListener("resize", this.#fitToWindow);
       this.#stopRender();
       this.#disposeTerrain();
       this.#disposeSigns();
@@ -250,12 +256,21 @@ export class TerrainViewer {
     await this.#updateSigns(mapSize);
     await this.#updateFlag(mapSize);
     this.#doms.dialog.showModal();
-    const { clientWidth, clientHeight } = document.documentElement;
-    this.#renderer.setSize(clientWidth, clientHeight);
-    this.#cameraController.onResizeCanvas(clientWidth / clientHeight);
+    this.#fitToWindow();
+    globalThis.addEventListener("resize", this.#fitToWindow);
     this.#doms.output.focus();
     this.#startRender();
   }
+
+  #fitToWindow = (): void => {
+    const { clientWidth, clientHeight } = document.documentElement;
+    this.#renderer.setSize(clientWidth, clientHeight);
+    this.#cameraController.onResizeCanvas(clientWidth / clientHeight);
+    // WHY: the scale is relative to the viewport height, so markers would drift from their configured pixel size.
+    const spriteScale = this.#spriteScale();
+    this.#signSprites?.setScale(spriteScale);
+    this.#flagSprite?.setScale(spriteScale);
+  };
 
   async #updateElevations(mapSize: GameMapSize) {
     this.#disposeTerrain();
