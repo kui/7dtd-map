@@ -1,0 +1,19 @@
+{
+  "$schema": "./node_modules/@stryker-mutator/core/schema/stryker-schema.json",
+  "testRunner": "vitest",
+  "plugins": ["@stryker-mutator/vitest-runner"],
+  "mutate_comment": "tools/mutation-diff.ts also passes these globs to git as pathspecs, so no negated or brace patterns.",
+  "mutate": [
+    "src/lib/**/*.ts",
+    "src/worker/lib/**/*.ts",
+    "lib/**/*.ts",
+    "tools/lib/**/*.ts"
+  ],
+  "ignorePatterns": ["public", "e2e", "tools/vanilla", "tools/fonts"],
+  "tsconfigFile_comment": "A missing file skips tsconfig preprocessing, which crashes on TypeScript 7 before Stryker 10.2.0.",
+  "tsconfigFile": "no-such-tsconfig.json",
+  "allowEmpty_comment": "A diff may touch only files that no unit test imports.",
+  "allowEmpty": true,
+  "reporters": ["clear-text", "html"],
+  "clearTextReporter": { "logTests": false, "reportTests": false }
+}
