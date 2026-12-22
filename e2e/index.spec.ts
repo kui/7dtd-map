@@ -1,7 +1,17 @@
 import { expect, test as baseTest } from "@playwright/test";
 import { test } from "./fixtures.ts";
+import gameVersion from "../public/game-version.json" with { type: "json" };
 
 test.describe("index.html", () => {
+  test("shows the game version of the data in the heading", async ({
+    page,
+  }) => {
+    await page.goto("/index.html");
+    await expect(page.locator("h1")).toHaveText(
+      `7 Days to Die Map Renderer v${gameVersion.version}`,
+    );
+  });
+
   test("renders the main controls", async ({ page }) => {
     await page.goto("/index.html");
     await expect(page.locator("#map-name")).toBeVisible();
