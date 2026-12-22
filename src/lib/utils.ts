@@ -69,6 +69,8 @@ export function printError(e: unknown): void {
 export async function fetchJson<T>(url: string): Promise<T> {
   const r = await fetch(url);
   if (!r.ok) throw Error(`Failed to fetch ${url}: ${r.statusText}`);
+  // SAFETY: T is the caller's claim about JSON this project builds itself; it is not validated.
+  // oxlint-disable-next-line typescript/no-unsafe-type-assertion
   return (await r.json()) as T;
 }
 
@@ -132,6 +134,6 @@ export function escapeHtml(s: string): string {
 
 export async function readWholeStream(
   stream: ReadableStream<Uint8Array>,
-): Promise<Uint8Array> {
+): Promise<Uint8Array<ArrayBuffer>> {
   return new Uint8Array(await new Response(stream).arrayBuffer());
 }

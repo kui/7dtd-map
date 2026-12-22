@@ -80,7 +80,8 @@ export class TerrainViewer {
   #renderer: three.WebGLRenderer;
   #cameraController: TerrainViewerCameraController;
   #scene: three.Scene;
-  #terrain: three.Mesh<three.PlaneGeometry> | null = null;
+  #terrain: three.Mesh<three.PlaneGeometry, three.MeshLambertMaterial> | null =
+    null;
   #terrainSize: ThreePlaneSize = threePlaneSize(1, 1);
   #animationRequestId: number | null = null;
   #signSprites: MarkerSprites | null = null;
@@ -577,13 +578,8 @@ export class TerrainViewer {
     if (!this.#terrain) return;
     this.#scene.remove(this.#terrain);
     this.#terrain.geometry.dispose();
-    const materials = Array.isArray(this.#terrain.material)
-      ? this.#terrain.material
-      : [this.#terrain.material];
-    for (const m of materials) {
-      (m as { map?: three.Texture | null }).map?.dispose();
-      m.dispose();
-    }
+    this.#terrain.material.map?.dispose();
+    this.#terrain.material.dispose();
     this.#terrain = null;
   }
 
