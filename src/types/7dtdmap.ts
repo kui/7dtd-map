@@ -83,6 +83,10 @@ export interface PrefabDifficulties {
   [prefabName: string]: number;
 }
 
+export interface GameVersion {
+  version: string;
+}
+
 export interface PrefabAddedVersions {
   [prefabName: string]: string;
 }

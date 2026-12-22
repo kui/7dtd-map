@@ -8,6 +8,7 @@ import {
   VERSIONS,
 } from "../extract-added-prefabs.ts";
 import { readGameVersion } from "../lib/game-version.ts";
+import { publishDir } from "../lib/utils.ts";
 
 let dir: string;
 beforeEach(async () => {
@@ -94,6 +95,13 @@ describe("assertLatestVersionMatchesGame", () => {
 });
 
 describe("extract-added-prefabs", () => {
+  it("has published the last entry of VERSIONS as the game version", async () => {
+    const file = path.join(publishDir(), "game-version.json");
+    expect(JSON.parse(await fs.readFile(file, "utf8"))).toEqual({
+      version: VERSIONS.at(-1)?.version,
+    });
+  });
+
   it("stops when VERSIONS does not end with the installed version", async () => {
     await writeConfig(identity("1.990.1.0"));
     await expect(extractAddedPrefabs(dir, "win32")).rejects.toThrow(

@@ -19,11 +19,14 @@ import * as minMaxInputs from "./lib/ui/min-max-inputs.ts";
 import * as presetButton from "./lib/ui/preset-button.ts";
 import * as syncOutput from "./lib/ui/sync-output.ts";
 import { UrlState } from "./lib/url-state.ts";
+import { showGameVersion } from "./lib/game-version.ts";
 import { component } from "./lib/dom-utils.ts";
 import { escapeHtml, fetchJson, printError } from "./lib/utils.ts";
 import { installPrefabLinkTooltip } from "./lib/prefab-link-tooltip.ts";
 
 function main() {
+  showGameVersion(component("game-version")).catch(printError);
+
   presetButton.init();
   syncOutput.init();
   minMaxInputs.init();

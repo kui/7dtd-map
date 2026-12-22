@@ -9,6 +9,7 @@ import {
   isStringMap,
   projectRoot,
   publishDir,
+  requireNonnull,
   vanillaDir,
   writeJsonFile,
 } from "./lib/utils.ts";
@@ -36,17 +37,15 @@ export const VERSIONS: readonly { version: string; ref: string }[] = [
 ];
 
 const OUTPUT_FILE = "prefab-added-versions.json";
+const GAME_VERSION_FILE = "game-version.json";
 const INDEX_JSON_PATH = "public/prefabs/index.json";
 
 export async function main(
   gameDir = vanillaDir(),
   platform: string = process.platform,
 ) {
-  await assertLatestVersionMatchesGame(
-    VERSIONS.at(-1)?.version,
-    gameDir,
-    platform,
-  );
+  const { version: latest } = requireNonnull(VERSIONS.at(-1));
+  await assertLatestVersionMatchesGame(latest, gameDir, platform);
 
   const outputPath = path.join(publishDir(), OUTPUT_FILE);
   const recorded = await readExistingOutput(outputPath);
@@ -82,6 +81,11 @@ export async function main(
     Object.entries(recorded).toSorted(([a], [b]) => a.localeCompare(b)),
   );
   await writeJsonFile(outputPath, sorted, { compact: true });
+  await writeJsonFile(
+    path.join(publishDir(), GAME_VERSION_FILE),
+    { version: latest },
+    { compact: true },
+  );
   console.log(
     "Recorded %d newly added prefab(s) (%d total)",
     totalAdded,
@@ -91,7 +95,7 @@ export async function main(
 }
 
 export async function assertLatestVersionMatchesGame(
-  latest: string | undefined,
+  latest: string,
   gameDir: string,
   platform: string,
 ): Promise<void> {
@@ -107,7 +111,7 @@ export async function assertLatestVersionMatchesGame(
   if (latest !== gameVersion) {
     throw new Error(
       `The installed game is ${gameVersion}, but the last entry of VERSIONS ` +
-        `is ${String(latest)}; update VERSIONS in tools/extract-added-prefabs.ts`,
+        `is ${latest}; update VERSIONS in tools/extract-added-prefabs.ts`,
     );
   }
 }

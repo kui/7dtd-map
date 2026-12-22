@@ -1,7 +1,17 @@
 import { expect } from "@playwright/test";
 import { test } from "./fixtures.ts";
+import gameVersion from "../public/game-version.json" with { type: "json" };
 
 test.describe("prefabs.html", () => {
+  test("shows the game version of the data in the heading", async ({
+    page,
+  }) => {
+    await page.goto("/prefabs.html");
+    await expect(page.locator("h1")).toHaveText(
+      `7 Days to Die Prefab List v${gameVersion.version}`,
+    );
+  });
+
   test("loads the prefab list and renders status text", async ({ page }) => {
     await page.goto("/prefabs.html");
     await expect(page.locator("#prefab-filter")).toBeVisible();
