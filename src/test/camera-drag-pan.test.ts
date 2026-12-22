@@ -3,7 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { TerrainViewerCameraController } from "../index/terrain-viewer/camera-controller.ts";
 import { threePlaneSize } from "../lib/utils.ts";
 
-const GROUND = new three.Plane(new three.Vector3(0, 1, 0), 0);
 const TERRAIN = threePlaneSize(2048, 2048);
 const LEFT = 1;
 const MIDDLE = 4;
@@ -17,13 +16,14 @@ class FakeCanvas extends EventTarget {
   }
 }
 
-function setup() {
+function setup(terrainElevationAt?: (ray: three.Ray) => number | null) {
   const canvas = new FakeCanvas();
   vi.stubGlobal("document", { activeElement: canvas });
   const camera = new three.PerspectiveCamera();
   const controller = new TerrainViewerCameraController(
     canvas as unknown as HTMLCanvasElement,
     camera,
+    { terrainElevationAt },
   );
   controller.onResizeCanvas(1600 / 900);
   controller.onUpdateTerrain(6144, TERRAIN);
@@ -63,7 +63,7 @@ function setup() {
     key: (type: "keydown" | "keyup", code: string) => fire(type, { code }),
     wheel: (deltaY: number) => fire("wheel", { deltaY, deltaMode: 0 }),
     /** Ground point drawn at a client position, or null above the horizon. */
-    groundAt([x, y]: Point): three.Vector3 | null {
+    groundAt([x, y]: Point, elevation = 0): three.Vector3 | null {
       const { left, top, width, height } = canvas.rect;
       camera.updateMatrixWorld();
       const raycaster = new three.Raycaster();
@@ -74,7 +74,10 @@ function setup() {
         ),
         camera,
       );
-      return raycaster.ray.intersectPlane(GROUND, new three.Vector3());
+      return raycaster.ray.intersectPlane(
+        new three.Plane(new three.Vector3(0, 1, 0), -elevation),
+        new three.Vector3(),
+      );
     },
   };
 }
@@ -96,8 +99,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function ground(v: Viewer, p: Point): three.Vector3 {
-  const point = v.groundAt(p);
+function ground(v: Viewer, p: Point, elevation = 0): three.Vector3 {
+  const point = v.groundAt(p, elevation);
   if (point === null) throw new Error(`No ground at ${p.join(",")}`);
   return point;
 }
@@ -329,6 +332,68 @@ describe("drag pan", () => {
     expect(v.camera.quaternion.angleTo(without.camera.quaternion)).toBeCloseTo(
       0,
     );
+  });
+});
+
+describe("drag pan on elevated terrain", () => {
+  const ELEVATION = 60;
+
+  it("keeps the grabbed elevated point under the cursor", () => {
+    const v = setup(() => ELEVATION);
+    v.wheel(-4500);
+    v.controller.update(16);
+    const grabbed = ground(v, [800, 450], ELEVATION);
+    v.down([800, 450]);
+    for (const p of [
+      [830, 470],
+      [900, 300],
+      [700, 600],
+    ] as Point[]) {
+      v.move(p);
+      v.controller.update(16);
+      expectSamePoint(ground(v, p, ELEVATION), grabbed);
+    }
+  });
+
+  it("looks up the pressed point once and keeps its elevation", () => {
+    const rays: three.Ray[] = [];
+    const v = setup((ray) => {
+      rays.push(ray.clone());
+      return rays.length * ELEVATION;
+    });
+    const pressed = ground(v, [600, 300]);
+    const grabbed = ground(v, [600, 300], ELEVATION);
+    v.down([600, 300]);
+    v.move([650, 350]);
+    v.controller.update(16);
+    v.move([700, 400]);
+    v.controller.update(16);
+    expect(rays).toHaveLength(1);
+    expect(rays[0].distanceToPoint(pressed)).toBeLessThan(1e-6);
+    expectSamePoint(ground(v, [700, 400], ELEVATION), grabbed);
+  });
+
+  it("falls back to y=0 when a later press misses the terrain", () => {
+    const elevations = [ELEVATION, null];
+    const v = setup(() => elevations.shift() ?? null);
+    v.down([800, 450]);
+    v.up();
+    const grabbed = ground(v, [600, 300]);
+    v.down([600, 300]);
+    v.move([700, 400]);
+    v.controller.update(16);
+    expect(elevations).toHaveLength(0);
+    expectSamePoint(ground(v, [700, 400]), grabbed);
+  });
+
+  it("grabs the elevation at the entry point of an outside drag", () => {
+    const v = setup(() => ELEVATION);
+    v.down([100, 100], new EventTarget());
+    v.move([300, 300]);
+    const grabbed = ground(v, [300, 300], ELEVATION);
+    v.move([400, 420]);
+    v.controller.update(16);
+    expectSamePoint(ground(v, [400, 420], ELEVATION), grabbed);
   });
 });
 
