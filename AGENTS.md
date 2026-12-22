@@ -38,6 +38,8 @@ Rules for AI agents working on this repository.
      new `public/old/<version>/` and edit only the nav / version banner in that
      new copy's top-level HTML, in the same commit as the copy. The pre-commit
      hook rejects changes to files under `public/old/` that are already in `HEAD`.
+   - Agents must not use `git commit --no-verify` unless the user explicitly
+     instructs it.
 
 5. **Adding npm Dependencies**
    - Before hand-writing generic infrastructure (an HTTP server, a parser for a
