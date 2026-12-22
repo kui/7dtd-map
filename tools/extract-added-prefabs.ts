@@ -25,7 +25,7 @@ import {
  * `ref` at `"HEAD"`. When the game moves to another version, change that
  * `ref` to the version's tag and append an entry for the new version.
  */
-const VERSIONS: readonly { version: string; ref: string }[] = [
+export const VERSIONS: readonly { version: string; ref: string }[] = [
   { version: "2.6", ref: "v2.6" },
   { version: "3.0", ref: "v3.0" },
   { version: "3.1", ref: "v3.1" },
