@@ -7,6 +7,7 @@ import {
   matchAndHighlight,
   MATCHED_BLOCKS_LIMIT,
 } from "../../src/worker/lib/prefab-filter.ts";
+import { isRecord, isStringMap } from "../lib/utils.ts";
 
 const PUBLIC = new URL("../../public/", import.meta.url);
 
@@ -30,34 +31,37 @@ async function readJson(relative: string): Promise<unknown> {
   }
 }
 
-function assertCounts(value: unknown, source: string): Counts {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+function parseCounts(value: unknown, source: string): Counts {
+  if (!isRecord(value)) {
     throw new Error(`${source}: expected an object of prefab block counts`);
   }
-  const entries: [string, unknown][] = Object.entries(value);
-  for (const [prefab, blocks] of entries) {
-    if (typeof blocks !== "object" || blocks === null) {
+  const counts: Counts = {};
+  for (const [prefab, blocks] of Object.entries(value)) {
+    if (!isRecord(blocks)) {
       throw new Error(`${source}: prefab "${prefab}" is not a block-count map`);
     }
+    const blockCounts: Counts[string] = {};
     for (const [block, count] of Object.entries(blocks)) {
       if (typeof count !== "number") {
         throw new Error(
           `${source}: count for ${prefab}/${block} is not a number`,
         );
       }
+      blockCounts[block] = count;
     }
+    counts[prefab] = blockCounts;
   }
-  return value as Counts;
+  return counts;
 }
 
 function labelMap(value: unknown, source: string): Map<string, string> {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) {
-    throw new Error(`${source}: expected a label object`);
+  if (!isStringMap(value)) {
+    throw new Error(`${source}: expected a flat string-to-string label map`);
   }
-  return new Map(Object.entries(value as Record<string, string>));
+  return new Map(Object.entries(value));
 }
 
-const counts = assertCounts(
+const counts = parseCounts(
   await readJson("prefab-block-counts.json"),
   "prefab-block-counts.json",
 );

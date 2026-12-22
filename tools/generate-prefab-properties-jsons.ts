@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { isTriple } from "../lib/type-guards.ts";
 import {
   isPrefabPropertyClass,
   isPrefabPropertyValue,
@@ -109,16 +110,13 @@ export function extractMeshSizes(prefabXmls: PrefabXmls) {
           const raw = findValueEntry(entries, "PrefabSize")?.value;
           if (raw === undefined) return [];
           const parts = raw.split(",").map((s) => s.trim());
-          if (parts.length !== 3 || !parts.every((p) => /^-?\d+$/.test(p))) {
+          const size = parts.map((p) => parseInt(p, 10));
+          if (!isTriple(size) || !parts.every((p) => /^-?\d+$/.test(p))) {
             throw new Error(
               `Unexpected PrefabSize "${raw}" in prefab ${prefabName}`,
             );
           }
-          const [x, y, z] = parts.map((p) => parseInt(p, 10)) as [
-            number,
-            number,
-            number,
-          ];
+          const [x, y, z] = size;
           // WHY: zero or negative footprints belong to embedded parts and have no drawable box.
           if (x <= 0 || z <= 0) return [];
           const yOffset = parseYOffset(

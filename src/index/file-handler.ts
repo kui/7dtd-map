@@ -14,6 +14,7 @@ import {
   MAP_FILE_NAMES,
   PREFER_WORLD_FILE_NAMES,
 } from "../../lib/map-files.ts";
+import { isOneOf } from "../../lib/type-guards.ts";
 import * as storage from "../lib/storage.ts";
 import { basename, fetchCompleteBlob, printError } from "../lib/utils.ts";
 import * as events from "../lib/events.ts";
@@ -287,7 +288,7 @@ export class FileHandler {
 }
 
 function isProcessRequired(name: string): name is ProcessRequiredFileName {
-  return PROCESS_REQUIRED_NAMES.includes(name as ProcessRequiredFileName);
+  return isOneOf(PROCESS_REQUIRED_NAMES, name);
 }
 
 function isStateRequiredMapFile(

@@ -35,7 +35,13 @@ describe("extractMeshSizes", () => {
   });
 
   it("throws on a PrefabSize that is not three integers", () => {
-    for (const PrefabSize of ["10, 8", "10, 8, 12, 4", "10, x, 20"]) {
+    for (const PrefabSize of [
+      "10, 8",
+      "10, 8, 12, 4",
+      "10, x, 20",
+      "10, 8, 1.5",
+      "10, 8, a1",
+    ]) {
       expect(() => extractMeshSizes({ p: prefab({ PrefabSize }) })).toThrow(
         /PrefabSize/,
       );

@@ -5,6 +5,7 @@ import * as path from "node:path";
 import {
   globFiles,
   isErrnoException,
+  isStringMap,
   program,
   writeJsonFile,
 } from "../lib/utils.ts";
@@ -138,5 +139,15 @@ describe("program", () => {
     } finally {
       process.argv = saved;
     }
+  });
+});
+
+describe("isStringMap", () => {
+  it.each([[{}], [{ a: "b" }]])("accepts %j", (v) => {
+    expect(isStringMap(v)).toBe(true);
+  });
+
+  it.each([[null], ["a"], [["a"]], [{ a: "b", c: 1 }]])("rejects %j", (v) => {
+    expect(isStringMap(v)).toBe(false);
   });
 });
