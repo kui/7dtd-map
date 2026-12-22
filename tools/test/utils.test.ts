@@ -7,8 +7,9 @@ import {
   isErrnoException,
   isStringMap,
   program,
+  writeJsonFile,
 } from "../lib/utils.ts";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("globFiles", () => {
   it("returns sorted absolute paths of files only", async () => {
@@ -27,6 +28,80 @@ describe("globFiles", () => {
     } finally {
       await fs.rm(root, { recursive: true, force: true });
     }
+  });
+});
+
+describe("writeJsonFile", () => {
+  let root = "";
+  let file = "";
+
+  beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), "writejson-"));
+    file = path.join(root, "out.json");
+    vi.spyOn(console, "log").mockImplementation(() => {});
+  });
+
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  async function write(json: unknown, options?: { compact?: boolean }) {
+    await writeJsonFile(file, json, options);
+    return fs.readFile(file, "utf8");
+  }
+
+  it("writes tab-indented JSON by default", async () => {
+    expect(await write({ a: [1, 2], b: { c: "d" }, e: [], f: {} })).toBe(
+      '{\n\t"a": [\n\t\t1,\n\t\t2\n\t],\n\t"b": {\n\t\t"c": "d"\n\t},\n\t"e": [],\n\t"f": {}\n}',
+    );
+  });
+
+  describe("compact", () => {
+    const compact = { compact: true };
+
+    it("writes one entry per line without indentation or spaces", async () => {
+      const json = { a: { b: 1, c: { d: "e f" } }, 'g"h': true };
+      expect(await write(json, compact)).toBe(
+        '{\n"a":{\n"b":1,\n"c":{\n"d":"e f"\n}\n},\n"g\\"h":true\n}',
+      );
+    });
+
+    it("keeps arrays of primitives on a single line", async () => {
+      const json = { a: [1, -2.5, "x\ny", true, false, null] };
+      expect(await write(json, compact)).toBe(
+        '{\n"a":[1,-2.5,"x\\ny",true,false,null]\n}',
+      );
+    });
+
+    it("puts each item of other arrays on its own line", async () => {
+      const json = [1, [2, 3], { a: 4 }, [[5]]];
+      expect(await write(json, compact)).toBe(
+        '[\n1,\n[2,3],\n{\n"a":4\n},\n[\n[5]\n]\n]',
+      );
+    });
+
+    it("writes empty arrays and objects without line breaks", async () => {
+      expect(await write([], compact)).toBe("[]");
+      expect(await write({}, compact)).toBe("{}");
+      expect(await write({ a: [], b: {}, c: [[], {}] }, compact)).toBe(
+        '{\n"a":[],\n"b":{},\n"c":[\n[],\n{}\n]\n}',
+      );
+    });
+
+    it.each([
+      ["undefined", undefined],
+      ["an undefined property", { a: undefined }],
+      ["an undefined array item", [1, undefined]],
+      ["a function", { a: () => 0 }],
+      ["a symbol", [Symbol("s")]],
+      ["a bigint", { a: 1n }],
+    ])("throws on %s and writes no file", async (_, json) => {
+      await expect(writeJsonFile(file, json, compact)).rejects.toThrow(
+        "Unsupported JSON value:",
+      );
+      await expect(fs.access(file)).rejects.toThrow("ENOENT");
+    });
   });
 });
 
