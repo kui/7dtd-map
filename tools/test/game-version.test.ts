@@ -2,7 +2,10 @@ import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { assertLatestVersionMatchesGame } from "../extract-added-prefabs.ts";
+import {
+  assertLatestVersionMatchesGame,
+  main as extractAddedPrefabs,
+} from "../extract-added-prefabs.ts";
 import { readGameVersion } from "../lib/game-version.ts";
 
 afterEach(() => {
@@ -78,6 +81,15 @@ describe("assertLatestVersionMatchesGame", () => {
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining("not checked"),
       platform,
+    );
+  });
+});
+
+describe("extract-added-prefabs", () => {
+  it("stops when VERSIONS does not end with the installed version", async () => {
+    const dir = await gameDirWith(identity("1.990.1.0"));
+    await expect(extractAddedPrefabs(dir, "win32")).rejects.toThrow(
+      "The installed game is 9.9",
     );
   });
 });

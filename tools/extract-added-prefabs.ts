@@ -37,8 +37,15 @@ const VERSIONS: readonly { version: string; ref: string }[] = [
 const OUTPUT_FILE = "prefab-added-versions.json";
 const INDEX_JSON_PATH = "public/prefabs/index.json";
 
-async function main() {
-  await assertLatestVersionMatchesGame(VERSIONS.at(-1)?.version);
+export async function main(
+  gameDir = vanillaDir(),
+  platform: string = process.platform,
+) {
+  await assertLatestVersionMatchesGame(
+    VERSIONS.at(-1)?.version,
+    gameDir,
+    platform,
+  );
 
   const outputPath = path.join(publishDir(), OUTPUT_FILE);
   const recorded = await readExistingOutput(outputPath);
@@ -84,8 +91,8 @@ async function main() {
 
 export async function assertLatestVersionMatchesGame(
   latest: string | undefined,
-  gameDir = vanillaDir(),
-  platform: string = process.platform,
+  gameDir: string,
+  platform: string,
 ): Promise<void> {
   if (platform !== "win32") {
     console.warn(
