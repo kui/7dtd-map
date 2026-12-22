@@ -1,61 +1,77 @@
 # AGENTS.md
 
-Rules for AI agents working on this repository.
+Guidance for AI agents working on this repository.
 
-## Critical Rules
+## Checking Your Work
 
-1. **Language**
-   - Everything written into the repository or GitHub must be in English:
-     code comments, documentation, commit messages, PR titles/descriptions,
-     issues, and review comments.
-   - This holds regardless of the chat language. When asked in Japanese to
-     "open an issue", file the issue in English.
+- Run `npm ci` first in a new git worktree. A worktree inside the main checkout
+  has no `node_modules` of its own, and Node silently falls back to the main
+  checkout's, which may not match this branch's `package-lock.json`.
+- While working, run only the tests for what you changed, for example
+  `npx vitest run src/test/url-state.test.ts` or
+  `npm run e2e -- e2e/index.spec.ts`.
+- Run `npm run ci` once, before opening a PR. The pre-commit hook covers lint,
+  format, types and affected unit tests, but not e2e. Do not repeat a check that
+  passed unless the code changed since. Leave mutation testing to CI unless the
+  task is about test quality.
+- For a bug that is hard to reproduce, or a change to the build or CI, check as
+  much as you need to.
+- No check needs the game files. Only the `mise run build` tasks that read
+  `tools/vanilla` do, and a new worktree does not have that link either.
 
-2. **mise and Node Version Management**
-   - mise is required. It pins the Node version and defines the build tasks
-     (`mise run build`) in `mise.toml`.
-   - Keep the set of tools contributors must install (outside `npm ci`)
-     minimal. Prefer leaning on mise or Node over adding a new one. npm
-     packages are covered by rule 5.
-   - To update Node, modify `mise.toml`.
-   - Assume contributors run commands in a mise-activated shell.
+## Language
 
-3. **Fail Fast in `tools/`**
-   - Code under `tools/` parses upstream game data (prefab XMLs, rwgmixer.xml,
-     .tts/.nim blobs, etc.). When the schema drifts in a future game version,
-     the build must break loudly: throw a descriptive `Error` naming the
-     offending file/value on any unknown shape, missing property, or unknown
-     variant. Never silently drop, coerce, or default.
-   - Runtime code under `src/` is the opposite: degrade gracefully. Tolerate
-     missing JSON entries with nullish-coalescing defaults so a partial dataset
-     still renders a usable page.
+Everything written into the repository or GitHub is in English: code comments,
+documentation, commit messages, PR titles/descriptions, issues, and review
+comments. This holds regardless of the chat language. When asked in Japanese to
+"open an issue", file the issue in English.
 
-4. **Do Not Modify `public/old/` Directories**
-   - `public/old/<version>/` (e.g. `a20/`, `v2.6/`) are frozen, self-contained
-     snapshots of previous major releases. Do not edit them, including
-     refactors, renames, and style fixes.
-   - Only exception: in a major version upgrade, copy the current system into a
-     new `public/old/<version>/` and edit only the nav / version banner in that
-     new copy's top-level HTML, in the same commit as the copy. The pre-commit
-     hook rejects changes to files under `public/old/` that are already in
-     `HEAD`. A merge without conflicts is not checked, because git does not run
-     the hook for it.
-   - Agents must not use `git commit --no-verify` unless the user explicitly
-     instructs it.
+## Required Tools
 
-5. **Adding npm Dependencies**
-   - Before hand-writing generic infrastructure (an HTTP server, a parser for a
-     standard format, etc.), check whether a widely used package already does
-     it. Choosing a package is fine; a hand-rolled version needs a reason.
-   - Before adding a package, check and state in the PR: its latest release
-     and commit dates, open issues about the features you rely on, weekly
-     downloads compared with the main alternatives, and its transitive
-     dependency count. Prefer the maintained, mainstream option; do not pick an
-     unmaintained one because it is smaller.
+mise is the only tool contributors install outside `npm ci`. Keep it that way
+where possible: prefer leaning on mise or Node over adding another one.
 
-6. **PR Descriptions State Only What Was Verified**
-   - Mark a checklist item done, or claim a behavior ("handled by X",
-     "returns 404"), only after running something that shows it: a command, a
-     request, a test. Put what you ran in the Verification section.
-   - If something was not verified, or is only partly met, say so explicitly
-     instead of checking the box.
+## Error Handling: `tools/` and `src/` Differ
+
+- Code under `tools/` parses upstream game data (prefab XMLs, rwgmixer.xml,
+  .tts/.nim blobs, etc.). When the schema drifts in a future game version, the
+  build must break loudly: throw a descriptive `Error` naming the offending
+  file/value on any unknown shape, missing property, or unknown variant, rather
+  than dropping, coercing, or defaulting it.
+- Runtime code under `src/` is the opposite: degrade gracefully. Tolerate
+  missing JSON entries with nullish-coalescing defaults so a partial dataset
+  still renders a usable page.
+
+## Frozen Snapshots in `public/old/`
+
+`public/old/<version>/` (e.g. `a20/`, `v2.6/`) are frozen, self-contained
+snapshots of previous major releases. Do not edit them, including refactors,
+renames, and style fixes.
+
+The only exception is a major version upgrade: copy the current system into a new
+`public/old/<version>/` and edit only the nav / version banner in that new copy's
+top-level HTML, in the same commit as the copy.
+
+The pre-commit hook rejects changes to files under `public/old/` that are already
+in `HEAD`. A merge without conflicts is not checked, because git does not run the
+hook for it. Do not use `git commit --no-verify` unless the user explicitly
+instructs it, because it skips the lint, type and test checks too.
+
+## Adding npm Dependencies
+
+- Before hand-writing generic infrastructure (an HTTP server, a parser for a
+  standard format, etc.), check whether a widely used package already does it.
+  Choosing a package is fine; a hand-rolled version needs a reason.
+- Before adding a package, check and state in the PR: its latest release and
+  commit dates, open issues about the features you rely on, weekly downloads
+  compared with the main alternatives, and its transitive dependency count.
+  Prefer the maintained, mainstream option; do not pick an unmaintained one
+  because it is smaller.
+
+## PR Descriptions State Only What Was Verified
+
+- Mark a checklist item done, or claim a behavior ("handled by X",
+  "returns 404"), only after running something that shows it: a command, a
+  request, a test. Put what you ran in the Verification section.
+- If something was not verified, or is only partly met, say so explicitly
+  instead of checking the box.
