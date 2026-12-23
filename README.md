@@ -85,7 +85,7 @@ npm run mutation:diff
 lines changed since the merge base with `origin/master`, one at a time, and
 lists each change that no unit test notices ("Survived" or "NoCoverage"). Pass
 another base with `npm run mutation:diff -- <ref>`, or run `npm run mutation` to
-cover every file listed in `stryker.config.json`.
+cover every file listed in `stryker.config.ts`.
 
 Stryker only makes mutants that fit inside the changed lines. After changing one
 line of a multi-line expression, such as one operand of an `if` condition, the
