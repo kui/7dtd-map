@@ -1,109 +1,17 @@
 import * as three from "three";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { TerrainViewerCameraController } from "../index/terrain-viewer/camera-controller.ts";
-import { threePlaneSize } from "../lib/utils.ts";
-
-const TERRAIN = threePlaneSize(2048, 2048);
-const LEFT = 1;
-const MIDDLE = 4;
-
-type Point = [x: number, y: number];
-
-class FakeCanvas extends EventTarget {
-  rect = { left: 0, top: 0, width: 1600, height: 900 };
-  getBoundingClientRect() {
-    return this.rect;
-  }
-}
-
-function setup(terrainElevationAt?: (ray: three.Ray) => number | null) {
-  const canvas = new FakeCanvas();
-  vi.stubGlobal("document", { activeElement: canvas });
-  const camera = new three.PerspectiveCamera();
-  const controller = new TerrainViewerCameraController(
-    canvas as unknown as HTMLCanvasElement,
-    camera,
-    { terrainElevationAt },
-  );
-  controller.onResizeCanvas(1600 / 900);
-  controller.onUpdateTerrain(6144, TERRAIN);
-
-  const dispatch = (
-    on: EventTarget,
-    target: EventTarget,
-    type: string,
-    props: object,
-  ) => {
-    const event = Object.assign(new Event(type), props);
-    Object.defineProperty(event, "target", { value: target });
-    on.dispatchEvent(event);
-  };
-  const fire = (type: string, props: object, target: EventTarget = canvas) => {
-    if (target !== windowEvents) dispatch(target, target, type, props);
-    // WHY: there is no DOM tree here, so bubble to the window by hand.
-    dispatch(windowEvents, target, type, props);
-  };
-  let last: Point = [0, 0];
-  const at = ([x, y]: Point) => {
-    const movementX = x - last[0];
-    const movementY = y - last[1];
-    last = [x, y];
-    return { clientX: x, clientY: y, movementX, movementY };
-  };
-
-  return {
-    canvas,
-    camera,
-    controller,
-    down: (p: Point, target: EventTarget = canvas) =>
-      fire("mousedown", { ...at(p), button: 0, buttons: 1 }, target),
-    move: (p: Point, buttons = LEFT) =>
-      fire("mousemove", { ...at(p), buttons }),
-    up: () => fire("mouseup", { button: 0, buttons: 0 }, windowEvents),
-    key: (type: "keydown" | "keyup", code: string) => fire(type, { code }),
-    wheel: (deltaY: number) => fire("wheel", { deltaY, deltaMode: 0 }),
-    /** Ground point drawn at a client position, or null above the horizon. */
-    groundAt([x, y]: Point, elevation = 0): three.Vector3 | null {
-      const { left, top, width, height } = canvas.rect;
-      camera.updateMatrixWorld();
-      const raycaster = new three.Raycaster();
-      raycaster.setFromCamera(
-        new three.Vector2(
-          ((x - left) / width) * 2 - 1,
-          1 - ((y - top) / height) * 2,
-        ),
-        camera,
-      );
-      return raycaster.ray.intersectPlane(
-        new three.Plane(new three.Vector3(0, 1, 0), -elevation),
-        new three.Vector3(),
-      );
-    },
-  };
-}
-
-type Viewer = ReturnType<typeof setup>;
-
-let windowEvents: EventTarget;
-
-beforeEach(() => {
-  windowEvents = new EventTarget();
-  vi.stubGlobal(
-    "addEventListener",
-    windowEvents.addEventListener.bind(windowEvents),
-  );
-  vi.stubGlobal("WheelEvent", { DOM_DELTA_LINE: 1, DOM_DELTA_PAGE: 2 });
-});
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  ground,
+  MIDDLE,
+  type Point,
+  setup,
+  TERRAIN,
+  type Viewer,
+} from "./camera-viewer.ts";
 
 afterEach(() => {
   vi.unstubAllGlobals();
 });
-
-function ground(v: Viewer, p: Point, elevation = 0): three.Vector3 {
-  const point = v.groundAt(p, elevation);
-  if (point === null) throw new Error(`No ground at ${p.join(",")}`);
-  return point;
-}
 
 function expectSamePoint(actual: three.Vector3, expected: three.Vector3) {
   expect(actual.distanceTo(expected)).toBeLessThan(1e-6);
@@ -339,7 +247,7 @@ describe("drag pan on elevated terrain", () => {
   const ELEVATION = 60;
 
   it("keeps the grabbed elevated point under the cursor", () => {
-    const v = setup(() => ELEVATION);
+    const v = setup({ terrainElevationAt: () => ELEVATION });
     v.wheel(-4500);
     v.controller.update(16);
     const grabbed = ground(v, [800, 450], ELEVATION);
@@ -357,9 +265,11 @@ describe("drag pan on elevated terrain", () => {
 
   it("looks up the pressed point once and keeps its elevation", () => {
     const rays: three.Ray[] = [];
-    const v = setup((ray) => {
-      rays.push(ray.clone());
-      return rays.length * ELEVATION;
+    const v = setup({
+      terrainElevationAt: (ray) => {
+        rays.push(ray.clone());
+        return rays.length * ELEVATION;
+      },
     });
     const pressed = ground(v, [600, 300]);
     const grabbed = ground(v, [600, 300], ELEVATION);
@@ -375,7 +285,7 @@ describe("drag pan on elevated terrain", () => {
 
   it("falls back to y=0 when a later press misses the terrain", () => {
     const elevations = [ELEVATION, null];
-    const v = setup(() => elevations.shift() ?? null);
+    const v = setup({ terrainElevationAt: () => elevations.shift() ?? null });
     v.down([800, 450]);
     v.up();
     const grabbed = ground(v, [600, 300]);
@@ -387,7 +297,7 @@ describe("drag pan on elevated terrain", () => {
   });
 
   it("grabs the elevation at the entry point of an outside drag", () => {
-    const v = setup(() => ELEVATION);
+    const v = setup({ terrainElevationAt: () => ELEVATION });
     v.down([100, 100], new EventTarget());
     v.move([300, 300]);
     const grabbed = ground(v, [300, 300], ELEVATION);
