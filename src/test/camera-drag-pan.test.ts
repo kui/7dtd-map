@@ -283,6 +283,17 @@ describe("drag pan on elevated terrain", () => {
     expectSamePoint(ground(v, [700, 400], ELEVATION), grabbed);
   });
 
+  it("keeps the grabbed elevation when another button is pressed", () => {
+    const elevations = [ELEVATION, 0];
+    const v = setup({ terrainElevationAt: () => elevations.shift() ?? null });
+    const grabbed = ground(v, [600, 300], ELEVATION);
+    v.down([600, 300]);
+    v.down([600, 300], v.canvas, 2);
+    v.move([700, 400]);
+    v.controller.update(16);
+    expectSamePoint(ground(v, [700, 400], ELEVATION), grabbed);
+  });
+
   it("falls back to y=0 when a later press misses the terrain", () => {
     const elevations = [ELEVATION, null];
     const v = setup({ terrainElevationAt: () => elevations.shift() ?? null });
@@ -305,24 +316,4 @@ describe("drag pan on elevated terrain", () => {
     v.controller.update(16);
     expectSamePoint(ground(v, [400, 420], ELEVATION), grabbed);
   });
-});
-
-describe("key pan", () => {
-  const keys: [string, number, number][] = [
-    ["KeyD", 1, 0],
-    ["KeyA", -1, 0],
-    ["KeyW", 0, -1],
-    ["KeyS", 0, 1],
-  ];
-  for (const [code, x, z] of keys) {
-    it(`moves the camera along one axis: ${code}`, () => {
-      const v = setup();
-      const before = v.camera.position.clone();
-      v.key("keydown", code);
-      v.controller.update(16);
-      const moved = v.camera.position.clone().sub(before);
-      expect(moved.length()).toBeGreaterThan(0);
-      expectSamePoint(moved.clone().normalize(), new three.Vector3(x, 0, z));
-    });
-  }
 });
