@@ -4,7 +4,6 @@ import type { PartialStrykerOptions } from "@stryker-mutator/api/core";
 export default {
   testRunner: "vitest",
   plugins: ["@stryker-mutator/vitest-runner"],
-  // WHY: tools/mutation-diff.ts also passes these globs to git as pathspecs, so no negated or brace patterns.
   mutate: [
     "src/lib/**/*.ts",
     "src/worker/lib/**/*.ts",

@@ -45,6 +45,12 @@ async function git(...args: string[]): Promise<string> {
 }
 
 async function diffSince(base: string): Promise<string> {
+  const unsupported = config.mutate.find((glob) => /^!|[{}]/.test(glob));
+  if (unsupported !== undefined) {
+    throw Error(
+      `git pathspecs cannot express this "mutate" glob: ${unsupported}`,
+    );
+  }
   const mergeBase = (await git("merge-base", base, "HEAD")).trim();
   return git(
     "-c",
