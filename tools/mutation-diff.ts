@@ -1,7 +1,7 @@
 import { execFile, spawnSync } from "node:child_process";
-import * as fs from "node:fs";
 import process from "node:process";
 import { promisify } from "node:util";
+import config from "../stryker.config.ts";
 import { parseDiffRanges } from "./lib/diff-ranges.ts";
 import { handleMain, program, projectRoot } from "./lib/utils.ts";
 
@@ -26,6 +26,7 @@ async function main() {
     [
       projectRoot("node_modules/@stryker-mutator/core/bin/stryker.js"),
       "run",
+      "stryker.config.ts",
       "--mutate",
       ranges.join(","),
     ],
@@ -56,24 +57,8 @@ async function diffSince(base: string): Promise<string> {
     "--dst-prefix=b/",
     mergeBase,
     "--",
-    ...mutateGlobs().map((glob) => `:(glob)${glob}`),
+    ...config.mutate.map((glob) => `:(glob)${glob}`),
   );
-}
-
-function mutateGlobs(): string[] {
-  const file = projectRoot("stryker.config.json");
-  const config: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
-  if (
-    typeof config === "object" &&
-    config !== null &&
-    "mutate" in config &&
-    Array.isArray(config.mutate) &&
-    config.mutate.length > 0 &&
-    config.mutate.every((glob) => typeof glob === "string")
-  ) {
-    return config.mutate;
-  }
-  throw Error(`"mutate" must be a non-empty array of strings: ${file}`);
 }
 
 handleMain(main());
