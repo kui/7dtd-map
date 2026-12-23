@@ -1,5 +1,6 @@
 import type {
   BlockPrefabCounts,
+  GameCoords,
   HighlightedPrefab,
   Prefab,
   PrefabAddedVersions,
@@ -135,22 +136,6 @@ describe("PrefabFilter", () => {
     const slot = capture(f);
     await settle(f, slot);
     expect(slot.prefabs.map((p) => p.name)).toEqual(["trader_01"]);
-  });
-
-  it("computes distance when markCoords is set", async () => {
-    const f = build();
-    f.all = prefabs;
-    f.preExcludes = [];
-    f.markCoords = { type: "game", x: 0, z: 0 };
-    const slot = capture(f);
-    await settle(f, slot);
-    const first = slot.prefabs[0];
-    expect(first.name).toBe("aaa_test_01");
-    expect(
-      slot.prefabs.every(
-        (p) => p.distance !== null && p.distance !== undefined,
-      ),
-    ).toBe(true);
   });
 
   it("status reports 'All N prefabs' when filters are inactive", async () => {
@@ -424,5 +409,140 @@ describe("PrefabFilter", () => {
 
     expect(slot.headers).toBe(0);
     expect(slot.prefabs.length).toBe(0);
+  });
+
+  describe("distance and direction from the flag", () => {
+    const flag: GameCoords = { type: "game", x: 1000, z: -2000 };
+
+    function prefabFromFlag(
+      name: string,
+      dx: number,
+      dz: number,
+      rotation?: Prefab["rotation"],
+    ): Prefab {
+      return {
+        name,
+        x: flag.x + dx,
+        y: 0,
+        z: flag.z + dz,
+        rotation,
+        yIsGroundLevel: false,
+      };
+    }
+
+    async function filterWithFlag(
+      all: Prefab[],
+      meshSizes: PrefabMeshSizes = {},
+      tiers: PrefabDifficulties = {},
+    ): Promise<HighlightedPrefab[]> {
+      const f = build({}, meshSizes, tiers);
+      f.all = all;
+      f.markCoords = flag;
+      const slot = capture(f);
+      await settle(f, slot);
+      return slot.prefabs;
+    }
+
+    it.each([
+      { dx: 30, dz: 40, distance: 50 },
+      { dx: -300, dz: -400, distance: 500 },
+      { dx: 1, dz: 1, distance: 1 },
+      { dx: 2, dz: 2, distance: 3 },
+    ])(
+      "rounds the straight-line distance for an offset of ($dx, $dz)",
+      async ({ dx, dz, distance }) => {
+        const [p] = await filterWithFlag([prefabFromFlag("house_01", dx, dz)]);
+        expect(p.distance?.[1]).toBe(distance);
+      },
+    );
+
+    // WHY: a 20x60 prefab with its corner at (20, 10) from the flag has its centre at (30, 40), or at (50, 20) when an odd rotation swaps width and depth.
+    it.each([
+      { rotation: undefined, distance: ["NE", 50] },
+      { rotation: 0, distance: ["NE", 50] },
+      { rotation: 1, distance: ["E", 54] },
+      { rotation: 2, distance: ["NE", 50] },
+      { rotation: 3, distance: ["E", 54] },
+    ] as const)(
+      "measures to the prefab centre with rotation $rotation",
+      async ({ rotation, distance }) => {
+        const [p] = await filterWithFlag(
+          [prefabFromFlag("house_01", 20, 10, rotation)],
+          { house_01: [20, 60, 10, 0] },
+        );
+        expect(p.distance).toEqual(distance);
+      },
+    );
+
+    it.each([
+      { dx: 0, dz: 10, direction: "N" },
+      { dx: 10, dz: 10, direction: "NE" },
+      { dx: 10, dz: 0, direction: "E" },
+      { dx: 10, dz: -10, direction: "SE" },
+      { dx: 0, dz: -10, direction: "S" },
+      { dx: -10, dz: -10, direction: "SW" },
+      { dx: -10, dz: 0, direction: "W" },
+      { dx: -10, dz: 10, direction: "NW" },
+    ])(
+      "points $direction for an offset of ($dx, $dz)",
+      async ({ dx, dz, direction }) => {
+        const [p] = await filterWithFlag([prefabFromFlag("house_01", dx, dz)]);
+        expect(p.distance?.[0]).toBe(direction);
+      },
+    );
+
+    // WHY: tan 22.5° = √2 − 1 ≈ 0.414214 lies between 70/169 and 29/70, so each pair of offsets straddles one sector boundary.
+    it.each([
+      { dx: 169, dz: 70, direction: "E" },
+      { dx: 70, dz: 29, direction: "NE" },
+      { dx: 29, dz: 70, direction: "NE" },
+      { dx: 70, dz: 169, direction: "N" },
+      { dx: -70, dz: 169, direction: "N" },
+      { dx: -29, dz: 70, direction: "NW" },
+      { dx: -70, dz: 29, direction: "NW" },
+      { dx: -169, dz: 70, direction: "W" },
+      { dx: -169, dz: -70, direction: "W" },
+      { dx: -70, dz: -29, direction: "SW" },
+      { dx: -29, dz: -70, direction: "SW" },
+      { dx: -70, dz: -169, direction: "S" },
+      { dx: 70, dz: -169, direction: "S" },
+      { dx: 29, dz: -70, direction: "SE" },
+      { dx: 70, dz: -29, direction: "SE" },
+      { dx: 169, dz: -70, direction: "E" },
+    ])(
+      "points $direction next to a sector boundary at ($dx, $dz)",
+      async ({ dx, dz, direction }) => {
+        const [p] = await filterWithFlag([prefabFromFlag("house_01", dx, dz)]);
+        expect(p.distance?.[0]).toBe(direction);
+      },
+    );
+
+    it("has no direction when the flag is on the prefab centre", async () => {
+      const [p] = await filterWithFlag([prefabFromFlag("house_01", -10, -30)], {
+        house_01: [20, 60, 10, 0],
+      });
+      expect(p.distance).toEqual([null, 0]);
+    });
+
+    it("sorts by distance, then by difficulty, then by name", async () => {
+      const result = await filterWithFlag(
+        [
+          prefabFromFlag("a_far", 300, 0),
+          prefabFromFlag("c_tie", -50, 0),
+          prefabFromFlag("d_tie_hard", 0, 50),
+          prefabFromFlag("b_tie", 30, 40),
+          prefabFromFlag("z_near", 0, -10),
+        ],
+        {},
+        { a_far: 5, d_tie_hard: 3 },
+      );
+      expect(result.map((p) => p.name)).toEqual([
+        "z_near",
+        "d_tie_hard",
+        "b_tie",
+        "c_tie",
+        "a_far",
+      ]);
+    });
   });
 });
