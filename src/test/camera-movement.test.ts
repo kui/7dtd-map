@@ -1,5 +1,5 @@
 import * as three from "three";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { threePlaneSize } from "../lib/utils.ts";
 import {
   CANVAS_CENTRE,
@@ -9,10 +9,6 @@ import {
   TERRAIN,
   type Viewer,
 } from "./camera-viewer.ts";
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 /** Angle between the view direction and the ground: 90 looks straight down. */
 function pitchDeg({ camera }: Viewer): number {
@@ -152,15 +148,20 @@ describe("tilt", () => {
 });
 
 describe("zoom", () => {
-  const DOM_DELTA_LINE = 1;
-  const DOM_DELTA_PAGE = 2;
-
   // WHY: the terrain is 2048 wide, and 5000px of wheel cover its width.
   const inputs: [string, (v: Viewer) => void, number][] = [
     ["500px of wheel up", (v) => v.wheel(-500), 204.8],
     ["500px of wheel down", (v) => v.wheel(500), -204.8],
-    ["5 lines of wheel up", (v) => v.wheel(-5, DOM_DELTA_LINE), 32.768],
-    ["1 page of wheel up", (v) => v.wheel(-1, DOM_DELTA_PAGE), 327.68],
+    [
+      "5 lines of wheel up",
+      (v) => v.wheel(-5, WheelEvent.DOM_DELTA_LINE),
+      32.768,
+    ],
+    [
+      "1 page of wheel up",
+      (v) => v.wheel(-1, WheelEvent.DOM_DELTA_PAGE),
+      327.68,
+    ],
     ["+ for 0.5s", (v) => v.hold("Equal", 1, 500), 307.2],
     ["- for 0.5s", (v) => v.hold("Minus", 1, 500), -307.2],
     [
@@ -288,8 +289,8 @@ describe("key pan", () => {
   ];
   function setupAtEdge(code: string) {
     const v = setup();
-    v.controller.onUpdateTerrain(6144, WIDE);
-    v.hold(code, 2000, 10);
+    v.controller.onUpdateTerrain(2049, WIDE);
+    v.hold(code, 4000, 10);
     return v;
   }
 
@@ -302,7 +303,7 @@ describe("key pan", () => {
       expect(Math.abs(stopped[axis])).toBeLessThanOrEqual(Math.abs(edge));
       expect(Math.abs(stopped[axis] - edge)).toBeLessThan(2);
       expect(stopped[other]).toBeCloseTo(0);
-      v.hold(back, 10, 10);
+      v.hold(back, 30, 10);
       expect(Math.abs(viewCentre(v)[axis] - edge)).toBeGreaterThan(5);
     });
 
@@ -310,7 +311,7 @@ describe("key pan", () => {
       const v = setupAtEdge(code);
       const stopped = viewCentre(v);
       v.key("keydown", code);
-      v.hold(axis === "x" ? "KeyW" : "KeyD", 10, 10);
+      v.hold(axis === "x" ? "KeyW" : "KeyD", 30, 10);
       const moved = viewCentre(v);
       expect(moved[axis]).toBeCloseTo(stopped[axis]);
       expect(Math.abs(moved[other])).toBeGreaterThan(5);

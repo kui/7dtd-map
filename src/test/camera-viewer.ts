@@ -1,12 +1,12 @@
 import * as three from "three";
-import { vi } from "vitest";
+import { onTestFinished, vi } from "vitest";
 import { TerrainViewerCameraController } from "../index/terrain-viewer/camera-controller.ts";
 import { threePlaneSize } from "../lib/utils.ts";
 
 export const TERRAIN = threePlaneSize(2048, 2048);
 export const LEFT = 1;
 export const MIDDLE = 4;
-export const RIGHT = 2;
+const RIGHT = 2;
 export const CANVAS_CENTRE: Point = [800, 450];
 
 export type Point = [x: number, y: number];
@@ -18,10 +18,12 @@ class FakeCanvas extends EventTarget {
   }
 }
 
-/** Stubs globals, so callers have to run `vi.unstubAllGlobals()` after each test. */
 export function setup(
   options: ConstructorParameters<typeof TerrainViewerCameraController>[2] = {},
 ) {
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const windowEvents = new EventTarget();
   vi.stubGlobal(
     "addEventListener",

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   CANVAS_CENTRE,
   LEFT,
@@ -8,10 +8,6 @@ import {
 } from "./camera-viewer.ts";
 
 const ELSEWHERE: [number, number] = [900, 550];
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 function pose({ camera }: Viewer): number[] {
   return [...camera.position.toArray(), ...camera.quaternion.toArray()];

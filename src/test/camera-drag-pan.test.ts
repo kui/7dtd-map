@@ -1,5 +1,5 @@
 import * as three from "three";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ground,
   MIDDLE,
@@ -8,10 +8,6 @@ import {
   TERRAIN,
   type Viewer,
 } from "./camera-viewer.ts";
-
-afterEach(() => {
-  vi.unstubAllGlobals();
-});
 
 function expectSamePoint(actual: three.Vector3, expected: three.Vector3) {
   expect(actual.distanceTo(expected)).toBeLessThan(1e-6);
