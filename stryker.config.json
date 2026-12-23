@@ -9,7 +9,14 @@
     "lib/**/*.ts",
     "tools/lib/**/*.ts"
   ],
-  "ignorePatterns": ["public", "e2e", "tools/vanilla", "tools/fonts"],
+  "ignorePatterns_comment": "\"public\" plus a negation copies all of it. \"**/\" also covers the public/ of worktrees under .claude/.",
+  "ignorePatterns": [
+    "**/public/*",
+    "!public/game-version.json",
+    "e2e",
+    "tools/vanilla",
+    "tools/fonts"
+  ],
   "tsconfigFile_comment": "A missing file skips tsconfig preprocessing, which crashes on TypeScript 7 before Stryker 10.2.0.",
   "tsconfigFile": "no-such-tsconfig.json",
   "allowEmpty_comment": "A diff may touch only files that no unit test imports.",
