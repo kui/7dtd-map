@@ -110,10 +110,10 @@ describe("prefabHtml", () => {
     return { ...others, key, file: "test", english } as Label;
   }
 
-  /** The text a browser would show for a piece of HTML. */
+  /** The text a browser would show for a piece of HTML without tags. */
   function textOf(html: string): string {
+    if (html.includes("<")) throw new Error(`Unexpected tag: ${html}`);
     return html
-      .replace(/<[^>]*>/g, "")
       .replace(/&lt;/g, "<")
       .replace(/&gt;/g, ">")
       .replace(/&amp;/g, "&")
@@ -318,17 +318,15 @@ describe("prefabHtml", () => {
     const page = await buildPage({
       properties: SLEEPERS.replace("groupA,2,2,groupB,3,5", groups),
     });
-    const text = textOf(section(page, "sleeper-volumes"));
-    expect(text).toMatch(new RegExp(`Total Count: ${total}$`));
-    expect(text).not.toContain("No SleeperVolumes");
+    const html = section(page, "sleeper-volumes");
+    expect(html).toMatch(new RegExp(`Total Count: ${total}\\s*<`));
+    expect(html).not.toContain("No SleeperVolumes");
   });
 
   it("says so when there are no sleeper volumes", async () => {
     const page = await buildPage();
     expect(rows(page, "sleeper-volumes")).toEqual([]);
-    expect(textOf(section(page, "sleeper-volumes"))).toMatch(
-      /No SleeperVolumes$/,
-    );
+    expect(section(page, "sleeper-volumes")).toContain("No SleeperVolumes");
   });
 });
 
