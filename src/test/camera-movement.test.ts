@@ -109,8 +109,7 @@ describe("tilt", () => {
   it("stops at 30° above the ground and tilts back at once", () => {
     const v = setup();
     v.hold("KeyR", 1000, 1);
-    expect(pitchDeg(v)).toBeGreaterThanOrEqual(30);
-    expect(pitchDeg(v)).toBeLessThan(30.05);
+    expect(pitchDeg(v)).toBeCloseTo(30);
     v.hold("KeyF", 100, 1);
     expect(pitchDeg(v)).toBeGreaterThan(34);
   });
@@ -121,11 +120,45 @@ describe("tilt", () => {
     v.hold("Equal", 1, 2000);
     const distance = viewDistance(v);
     v.hold("KeyF", 1500, 1);
-    expect(pitchDeg(v)).toBeGreaterThan(89.95);
+    expect(pitchDeg(v)).toBeCloseTo(90);
     expect(viewDistance(v)).toBeCloseTo(distance);
+    expectPoint(viewCentre(v), [0, 0, 0]);
     v.hold("KeyR", 100, 1);
     expect(pitchDeg(v)).toBeLessThan(86);
   });
+
+  it("keeps looking at the same point while F is held at straight down", () => {
+    const v = setup();
+    // WHY: only close to the ground and far from the origin does the horizontal distance round to 0.
+    v.hold("Equal", 1, 3500);
+    v.hold("KeyW", 1, 8000);
+    const centre = viewCentre(v);
+    v.hold("KeyF", 200, 16);
+    expect(pitchDeg(v)).toBeCloseTo(90);
+    expectPoint(viewCentre(v), centre.toArray());
+  });
+
+  const jumps: [string, number, number, string, number][] = [
+    ["up", -900, 30, "KeyF", 34.5],
+    ["up past the opposite side", -2500, 30, "KeyF", 34.5],
+    ["down", 900, 90, "KeyR", 85.5],
+    ["down past the opposite side", 2500, 90, "KeyR", 85.5],
+  ];
+  for (const [label, dy, limit, back, afterBack] of jumps) {
+    it(`stops at ${limit}° when one frame drags far ${label}, and tilts back`, () => {
+      const v = setup();
+      // WHY: from the initial distance the height limit is reached first.
+      v.hold("Equal", 1, 2000);
+      const distance = viewDistance(v);
+      middleDrag(v, 0, dy);
+      v.controller.update(16);
+      expect(pitchDeg(v)).toBeCloseTo(limit);
+      expect(viewDistance(v)).toBeCloseTo(distance);
+      expectPoint(viewCentre(v), [0, 0, 0]);
+      v.hold(back, 1, 100);
+      expect(pitchDeg(v)).toBeCloseTo(afterBack);
+    });
+  }
 
   it("slides along the height limit of 1.2 map heights", () => {
     const v = setup();
