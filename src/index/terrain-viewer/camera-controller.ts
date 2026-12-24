@@ -16,6 +16,9 @@ const TILT_MAX_RAD = Math.PI / 2;
 const TILT_MIN_RAD = Math.PI / 6;
 const MAX_ELEV = 255;
 
+/** Horizontal pan speed of the movement keys, measured on the game map. */
+const PAN_KMH = 120;
+
 /** Speed multiplier applied to horizontal pan while Shift is held. */
 const PAN_BOOST_MULTIPLIER = 4;
 
@@ -332,10 +335,10 @@ export class TerrainViewerCameraController {
   #moveCameraXZ(deltaMsec: number) {
     if (this.#speeds.x === 0 && this.#speeds.y === 0) return;
 
-    const scaleFactor = this.#mapWidth / (this.#terrainSize.width + 1);
-
-    const deltaDistKey =
-      (scaleFactor * 120 * 1000 * deltaMsec * this.#panBoost) / 1000 / 60 / 60;
+    const metresPerUnit = this.#mapWidth / (this.#terrainSize.width + 1);
+    const metres =
+      (PAN_KMH * 1000 * deltaMsec * this.#panBoost) / 1000 / 60 / 60;
+    const deltaDistKey = metres / metresPerUnit;
     const deltaX = deltaDistKey * this.#speeds.x;
     const deltaZ = deltaDistKey * this.#speeds.y;
 
