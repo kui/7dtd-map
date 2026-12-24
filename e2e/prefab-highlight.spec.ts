@@ -21,10 +21,16 @@ async function openTraderList(page: Page): Promise<Locator> {
   });
   await page.locator("#prefab-filter").fill("trader");
   const rows = page.locator("#prefabs-list > li");
-  await expect(
-    page.locator('#prefabs-list > li:not([data-name*="trader"])'),
-  ).toHaveCount(0);
-  await expect(rows.first()).toBeAttached();
+  // WHY: checked in one evaluation, because the list is empty for a moment between the unfiltered and the filtered rows.
+  await expect
+    .poll(() =>
+      rows.evaluateAll(
+        (lis: HTMLElement[]) =>
+          lis.length > 0 &&
+          lis.every((li) => li.dataset["name"]?.includes("trader")),
+      ),
+    )
+    .toBe(true);
   return rows;
 }
 
