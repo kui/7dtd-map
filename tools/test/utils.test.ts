@@ -160,6 +160,8 @@ describe("parseDecimal", () => {
     [".5", 0.5],
     ["-1.0", -1],
     ["3", 3],
+    ["12.5", 12.5],
+    [".25", 0.25],
     [" 1 ", 1],
   ])("parses %j", (raw, expected) => {
     expect(parseDecimal(raw, "test")).toBe(expected);
