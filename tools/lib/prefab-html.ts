@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import { isTriple } from "../../lib/type-guards.ts";
+import { escapedHtml, type Html, joinHtml } from "./html.ts";
 import { parseNim } from "./nim-parser.ts";
 import { parseTts } from "./tts-parser.ts";
 import { isPrefabPropertyValue, parsePrefabXml } from "./xmls/prefab-xml.ts";
@@ -26,8 +27,8 @@ interface BlockCount {
   count: number;
 }
 
-function html(model: HtmlModel): string {
-  return `<!doctype html>
+function renderPage(model: HtmlModel): Html {
+  return escapedHtml`<!doctype html>
 <html>
 <head>
   <meta charset="utf-8">
@@ -73,36 +74,30 @@ function html(model: HtmlModel): string {
 
   <section id="xml">
     <h2>XML</h2>
-    <table>${model.xml
-      .map((p) => `<tr><th>${p.name}</th><td>${p.value}</td></tr>`)
-      .join("\n")}</table>
+    <table>${joinHtml(
+      model.xml.map(
+        (p) => escapedHtml`<tr><th>${p.name}</th><td>${p.value}</td></tr>`,
+      ),
+      "\n",
+    )}</table>
   </section>
 
   <section id="dimensions">
     <h2>Dimensions</h2>
-    <table>${Object.entries<number>(model.dimensions)
-      .map(
+    <table>${joinHtml(
+      Object.entries<number>(model.dimensions).map(
         ([axis, value]) =>
-          `<tr><th>${axis}</th><td>${value.toString()}</td></tr>`,
-      )
-      .join("\n")}</table>
+          escapedHtml`<tr><th>${axis}</th><td>${value}</td></tr>`,
+      ),
+      "\n",
+    )}</table>
   </section>
 
   <section id="blocks">
     <h2>Blocks</h2>
     <table id="blocks" class="long-table">
       <tr><th>ID</th><th>Name</th><th>Count</th></tr>
-      ${model.blocks
-        .map((b) =>
-          [
-            `<tr class="block">`,
-            `<td class="block_name">${b.name}</td>`,
-            `<td class="block_label">${escapeHtml(b.localizedName)}</td>`,
-            `<td class="block_count">${b.count.toString()}</td>`,
-            "</tr>",
-          ].join(""),
-        )
-        .join("\n")}
+      ${joinHtml(model.blocks.map(blockRow), "\n")}
     </table>
   </section>
 
@@ -110,33 +105,11 @@ function html(model: HtmlModel): string {
     <h2>SleeperVolumes</h2>
     ${
       model.sleeperVolumes.length === 0
-        ? "<p>No SleeperVolumes</p>"
-        : `
+        ? escapedHtml`<p>No SleeperVolumes</p>`
+        : escapedHtml`
     <table class="long-table">
       <tr><th>#</th><th>Group</th><th>Count</th><th>GroupId</th><th>GameStageAdjust</th><th>Flags</th><th>IsBoss</th><th>IsLoot</th><th>IsQuestExclude</th><th>Size</th><th>Start</th></tr>
-      ${model.sleeperVolumes
-        .map((s, i) =>
-          [
-            "<tr>",
-            `<td>${i.toString()}</td>`,
-            `<td>${s.group}</td>`,
-            `<td>${
-              s.count[0] === s.count[1]
-                ? s.count[0].toString()
-                : `${s.count[0].toString()}-${s.count[1].toString()}`
-            }</td>`,
-            `<td>${s.groupId.toString()}</td>`,
-            `<td>${s.gameStageAdjust || "-"}</td>`,
-            `<td>${s.flags.toString()}</td>`,
-            `<td>${s.isBoss ? "✓" : "-"}</td>`,
-            `<td>${s.isLoot ? "✓" : "-"}</td>`,
-            `<td>${s.isQuestExclude ? "✓" : "-"}</td>`,
-            `<td>${s.size.join("x")}</td>`,
-            `<td>${s.start.join("x")}</td>`,
-            "</tr>",
-          ].join(""),
-        )
-        .join("\n")}
+      ${joinHtml(model.sleeperVolumes.map(sleeperVolumeRow), "\n")}
     </table>
     <p>Total Count: ${renderSleeperVolumeTotalCount(model.sleeperVolumes)}</p>
     `
@@ -145,6 +118,34 @@ function html(model: HtmlModel): string {
 </body>
 </html>
 `;
+}
+
+function blockRow(b: BlockCount): Html {
+  return joinHtml([
+    escapedHtml`<tr class="block">`,
+    escapedHtml`<td class="block_name">${b.name}</td>`,
+    escapedHtml`<td class="block_label">${b.localizedName}</td>`,
+    escapedHtml`<td class="block_count">${b.count}</td>`,
+    escapedHtml`</tr>`,
+  ]);
+}
+
+function sleeperVolumeRow(s: SleeperVolume, i: number): Html {
+  const [min, max] = s.count;
+  const cells = [
+    i,
+    s.group,
+    min === max ? min : `${String(min)}-${String(max)}`,
+    s.groupId,
+    s.gameStageAdjust || "-",
+    s.flags,
+    s.isBoss ? "✓" : "-",
+    s.isLoot ? "✓" : "-",
+    s.isQuestExclude ? "✓" : "-",
+    s.size.join("x"),
+    s.start.join("x"),
+  ];
+  return escapedHtml`<tr>${joinHtml(cells.map((c) => escapedHtml`<td>${c}</td>`))}</tr>`;
 }
 
 export async function prefabHtml(
@@ -200,7 +201,7 @@ export async function prefabHtml(
     properties.find((p) => p.name === "DifficultyTier")?.value ?? "0";
   const difficulty = difficultyRaw === "0" ? "" : `💀${difficultyRaw}`;
 
-  return html({
+  return renderPage({
     name,
     label,
     xml: properties,
@@ -208,22 +209,7 @@ export async function prefabHtml(
     dimensions: { x: maxx, y: maxy, z: maxz },
     sleeperVolumes,
     difficulty,
-  });
-}
-
-// INVARIANT: `&` must appear first so it is not re-escaped by later `&lt;`/`&gt;` replacements into `&amp;lt;` / `&amp;gt;`.
-const ESCAPE_HTML_PATTERNS: [RegExp, string][] = [
-  [/&/g, "&amp;"],
-  [/</g, "&lt;"],
-  [/>/g, "&gt;"],
-];
-
-export function escapeHtml(s: string) {
-  if (!s) return s;
-  return ESCAPE_HTML_PATTERNS.reduce(
-    (str, [regex, newStr]) => str.replace(regex, newStr),
-    s,
-  );
+  }).markup;
 }
 
 export interface SleeperVolume {

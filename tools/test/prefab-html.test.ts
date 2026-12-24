@@ -5,27 +5,8 @@ import * as path from "node:path";
 import type { Label } from "../lib/label-parser.ts";
 import { LANGUAGES } from "../lib/label-parser.ts";
 import type { PrefabProperty } from "../lib/prefab-html.ts";
-import {
-  buildSleeperVolumes,
-  escapeHtml,
-  prefabHtml,
-} from "../lib/prefab-html.ts";
+import { buildSleeperVolumes, prefabHtml } from "../lib/prefab-html.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-describe("escapeHtml", () => {
-  it("escapes <, >, and & without double-escaping the ampersand", () => {
-    // WHY: previous implementation replaced `&` last, turning the `&` from `&lt;`/`&gt;` into `&amp;` and producing `&amp;lt;small&amp;gt;`.
-    expect(escapeHtml("<small>&")).toBe("&lt;small&gt;&amp;");
-  });
-
-  it("returns falsy input unchanged", () => {
-    expect(escapeHtml("")).toBe("");
-  });
-
-  it("leaves plain text alone", () => {
-    expect(escapeHtml("plain text")).toBe("plain text");
-  });
-});
 
 describe("prefabHtml", () => {
   const SLEEPERS = `
@@ -51,6 +32,7 @@ describe("prefabHtml", () => {
   });
 
   interface Fixture {
+    name?: string;
     properties?: string;
     dimensions?: [number, number, number];
     /** Block ID of every cell, so its length is the product of `dimensions`. */
@@ -60,15 +42,16 @@ describe("prefabHtml", () => {
   }
 
   async function buildPage({
+    name = "test_house_01",
     properties = '<property name="Zoning" value="none" />',
     dimensions = [1, 1, 1],
     cells = [0],
     blockNames = [[0, "air"]],
     labels = {},
   }: Fixture = {}): Promise<string> {
-    const xml = path.join(dir, "test_house_01.xml");
-    const nim = path.join(dir, "test_house_01.blocks.nim");
-    const tts = path.join(dir, "test_house_01.tts");
+    const xml = path.join(dir, `${name}.xml`);
+    const nim = path.join(dir, `${name}.blocks.nim`);
+    const tts = path.join(dir, `${name}.tts`);
     await writeFile(xml, `<prefab>${properties}</prefab>`);
     await writeFile(nim, nimBytes(blockNames));
     await writeFile(tts, ttsBytes(dimensions, cells));
@@ -112,8 +95,11 @@ describe("prefabHtml", () => {
 
   /** The text a browser would show for a piece of HTML without tags. */
   function textOf(html: string): string {
-    if (html.includes("<")) throw new Error(`Unexpected tag: ${html}`);
+    if (/[<"]|&(?!(lt|gt|amp|quot);)/.test(html)) {
+      throw new Error(`Unescaped text: ${html}`);
+    }
     return html
+      .replace(/&quot;/g, '"')
       .replace(/&lt;/g, "<")
       .replace(/&gt;/g, ">")
       .replace(/&amp;/g, "&")
@@ -270,13 +256,70 @@ describe("prefabHtml", () => {
     );
   });
 
-  it("escapes HTML in a block label", async () => {
-    const label = "Rods & <Reels> &lt;";
-    const page = await buildPage({
-      blockNames: [[0, "fishing"]],
-      labels: { fishing: label },
+  describe("escapes the text from the game files", () => {
+    const TEXT = `"Rods" & <b>Reels</b> &lt;`;
+    const XML_TEXT = TEXT.replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/"/g, "&quot;");
+
+    it("in the prefab label", async () => {
+      const page = await buildPage({ labels: { test_house_01: TEXT } });
+      const description = /<meta name="description" content="([^"]*)">/.exec(
+        page,
+      );
+      expect(textOf(description?.[1] ?? "")).toBe(
+        `7 Days to Die prefab information and block statistics for ${TEXT} / test_house_01`,
+      );
+      const title = /<title>([^]*?)<\/title>/.exec(page);
+      expect(textOf(title?.[1] ?? "")).toBe(`${TEXT} / test_house_01`);
+      expect(textByClass(page, "prefab_label")).toBe(TEXT);
     });
-    expect(rows(page, "blocks")[1]).toEqual(["fishing", label, "1"]);
+
+    it("in the prefab name", async () => {
+      // WHY: Windows allows no `<` or `"` in a file name.
+      const page = await buildPage({ name: "rods & reels" });
+      expect(page).toContain("<title>- / rods &amp; reels</title>");
+      expect(page).toContain('for - / rods &amp; reels">');
+      expect(page).toContain('<img src="rods &amp; reels.jpg">');
+      expect(textByClass(page, "prefab_name")).toBe("rods & reels");
+    });
+
+    it("in the name and the value of a property", async () => {
+      const page = await buildPage({
+        properties: `<property name="${XML_TEXT}" value="${XML_TEXT}" />`,
+      });
+      expect(rows(page, "xml")).toEqual([[TEXT, TEXT]]);
+    });
+
+    it("in the difficulty tier", async () => {
+      const page = await buildPage({
+        properties: `
+          <property name="Zoning" value="none" />
+          <property name="DifficultyTier" value="${XML_TEXT}" />`,
+      });
+      expect(textByClass(page, "prefab-tier")).toBe(`💀${TEXT}`);
+    });
+
+    it("in the name and the label of a block", async () => {
+      const page = await buildPage({
+        blockNames: [[0, TEXT]],
+        labels: { [TEXT]: TEXT },
+      });
+      expect(rows(page, "blocks")[1]).toEqual([TEXT, TEXT, "1"]);
+    });
+
+    it("in the group and GameStageAdjust of a sleeper volume", async () => {
+      const page = await buildPage({
+        properties: SLEEPERS.replace("groupA", XML_TEXT).replace(
+          "Hard",
+          XML_TEXT,
+        ),
+      });
+      expect(sleeperVolumeRows(page)[0]).toMatchObject({
+        Group: TEXT,
+        GameStageAdjust: TEXT,
+      });
+    });
   });
 
   it("shows every field of the sleeper volumes", async () => {
