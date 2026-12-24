@@ -2,6 +2,7 @@ import process from "node:process";
 import * as path from "node:path";
 import * as fs from "node:fs";
 import { fileURLToPath } from "node:url";
+import { inspect } from "node:util";
 
 export function projectRoot(...pathList: string[]): string {
   const dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -69,11 +70,24 @@ export function handleMain(main: Promise<number>): void {
     });
 }
 
+type JsonValue =
+  | null
+  | boolean
+  | number
+  | string
+  | JsonValue[]
+  | { [key: string]: JsonValue };
+
+/**
+ * Throws on a value that `JSON.stringify` would drop or change, such as
+ * `undefined`, `NaN`, an array hole or a `Map`.
+ */
 export async function writeJsonFile(
   file: string,
   json: unknown,
   options: { compact?: boolean } = {},
 ) {
+  assertJsonValue(json, path.basename(file));
   const body = options.compact
     ? compactStringify(json)
     : JSON.stringify(json, null, "\t");
@@ -81,11 +95,37 @@ export async function writeJsonFile(
   console.log("Write %s", file);
 }
 
+function assertJsonValue(
+  value: unknown,
+  location: string,
+): asserts value is JsonValue {
+  if (Array.isArray(value)) {
+    // WHY: `forEach` would skip the holes of a sparse array.
+    for (const [i, v] of value.entries()) {
+      assertJsonValue(v, `${location}[${String(i)}]`);
+    }
+  } else if (isPlainObject(value)) {
+    for (const [k, v] of Object.entries(value)) {
+      assertJsonValue(v, `${location}[${JSON.stringify(k)}]`);
+    }
+  } else if (!isJsonPrimitive(value)) {
+    throw Error(
+      `Unsupported JSON value at ${location}: ${inspect(value, { depth: 0 })}`,
+    );
+  }
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (!isRecord(value)) return false;
+  const prototype: unknown = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
 /**
  * Serializes JSON one entry per line so diffs stay per-entry, without
  * indentation or spaces. Arrays of primitives stay on a single line.
  */
-function compactStringify(value: unknown): string {
+function compactStringify(value: JsonValue): string {
   if (isJsonPrimitive(value)) return JSON.stringify(value);
   if (Array.isArray(value)) {
     if (value.length === 0) return "[]";
@@ -95,23 +135,22 @@ function compactStringify(value: unknown): string {
     const items = value.map((v) => compactStringify(v));
     return `[\n${items.join(",\n")}\n]`;
   }
-  if (typeof value === "object" && value !== null) {
-    const entries = Object.entries(value);
-    if (entries.length === 0) return "{}";
-    const items = entries.map(
-      ([k, v]) => `${JSON.stringify(k)}:${compactStringify(v)}`,
-    );
-    return `{\n${items.join(",\n")}\n}`;
-  }
-  throw Error(`Unsupported JSON value: ${String(value)}`);
+  const entries = Object.entries(value);
+  if (entries.length === 0) return "{}";
+  const items = entries.map(
+    ([k, v]) => `${JSON.stringify(k)}:${compactStringify(v)}`,
+  );
+  return `{\n${items.join(",\n")}\n}`;
 }
 
-function isJsonPrimitive(value: unknown): boolean {
+function isJsonPrimitive(
+  value: unknown,
+): value is null | boolean | number | string {
   return (
     value === null ||
     typeof value === "string" ||
-    typeof value === "number" ||
-    typeof value === "boolean"
+    typeof value === "boolean" ||
+    Number.isFinite(value)
   );
 }
 

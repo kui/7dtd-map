@@ -88,19 +88,39 @@ describe("writeJsonFile", () => {
         '{\n"a":[],\n"b":{},\n"c":[\n[],\n{}\n]\n}',
       );
     });
+  });
 
+  describe.each([
+    ["by default", undefined],
+    ["with compact", { compact: true }],
+  ])("%s", (_mode, options) => {
     it.each([
-      ["undefined", undefined],
-      ["an undefined property", { a: undefined }],
-      ["an undefined array item", [1, undefined]],
-      ["a function", { a: () => 0 }],
-      ["a symbol", [Symbol("s")]],
-      ["a bigint", { a: 1n }],
-    ])("throws on %s and writes no file", async (_, json) => {
-      await expect(writeJsonFile(file, json, compact)).rejects.toThrow(
-        "Unsupported JSON value:",
-      );
-      await expect(fs.access(file)).rejects.toThrow("ENOENT");
+      ["undefined", undefined, "out.json: undefined"],
+      ["an undefined property", { a: undefined }, 'out.json["a"]: undefined'],
+      ["an undefined array item", [1, undefined], "out.json[1]: undefined"],
+      // eslint-disable-next-line no-sparse-arrays
+      ["an array hole", { a: [, 1] }, 'out.json["a"][0]: undefined'],
+      ["NaN", { a: { b: NaN } }, 'out.json["a"]["b"]: NaN'],
+      ["Infinity", [[], [-Infinity]], "out.json[1][0]: -Infinity"],
+      ["a Map", { a: new Map([[1, 2]]) }, 'out.json["a"]: Map(1)'],
+      ["a Date", { a: new Date(0) }, 'out.json["a"]: 1970-01-01'],
+      ["a boxed string", [Object("s")], "out.json[0]: [String: 's']"],
+      ["a function", { a: () => 0 }, 'out.json["a"]: [Function: a]'],
+      ["a symbol", [Symbol("s")], "out.json[0]: Symbol(s)"],
+      ["a bigint", { a: 1n }, 'out.json["a"]: 1n'],
+    ])(
+      "throws on %s with its location and writes no file",
+      async (_, json, at) => {
+        await expect(writeJsonFile(file, json, options)).rejects.toThrow(
+          `Unsupported JSON value at ${at}`,
+        );
+        await expect(fs.access(file)).rejects.toThrow("ENOENT");
+      },
+    );
+
+    it("accepts an object without a prototype", async () => {
+      const json: unknown = Object.assign(Object.create(null), { a: 1 });
+      expect(JSON.parse(await write(json, options))).toEqual({ a: 1 });
     });
   });
 });
