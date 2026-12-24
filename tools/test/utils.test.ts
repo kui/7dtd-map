@@ -6,6 +6,8 @@ import {
   globFiles,
   isErrnoException,
   isStringMap,
+  parseDecimal,
+  parseInteger,
   program,
   writeJsonFile,
 } from "../lib/utils.ts";
@@ -88,21 +90,91 @@ describe("writeJsonFile", () => {
         '{\n"a":[],\n"b":{},\n"c":[\n[],\n{}\n]\n}',
       );
     });
+  });
 
+  describe.each([
+    ["by default", undefined],
+    ["with compact", { compact: true }],
+  ])("%s", (_mode, options) => {
     it.each([
-      ["undefined", undefined],
-      ["an undefined property", { a: undefined }],
-      ["an undefined array item", [1, undefined]],
-      ["a function", { a: () => 0 }],
-      ["a symbol", [Symbol("s")]],
-      ["a bigint", { a: 1n }],
-    ])("throws on %s and writes no file", async (_, json) => {
-      await expect(writeJsonFile(file, json, compact)).rejects.toThrow(
-        "Unsupported JSON value:",
-      );
-      await expect(fs.access(file)).rejects.toThrow("ENOENT");
+      ["undefined", undefined, "out.json: undefined"],
+      ["an undefined property", { a: undefined }, 'out.json["a"]: undefined'],
+      ["an undefined array item", [1, undefined], "out.json[1]: undefined"],
+      // eslint-disable-next-line no-sparse-arrays
+      ["an array hole", { a: [, 1] }, 'out.json["a"][0]: undefined'],
+      ["NaN", { a: { b: NaN } }, 'out.json["a"]["b"]: NaN'],
+      ["Infinity", [[], [-Infinity]], "out.json[1][0]: -Infinity"],
+      ["a Map", { a: new Map([[1, 2]]) }, 'out.json["a"]: Map(1)'],
+      ["a Date", { a: new Date(0) }, 'out.json["a"]: 1970-01-01'],
+      ["a boxed string", [Object("s")], "out.json[0]: [String: 's']"],
+      ["a function", { a: () => 0 }, 'out.json["a"]: [Function: a]'],
+      ["a symbol", [Symbol("s")], "out.json[0]: Symbol(s)"],
+      ["a bigint", { a: 1n }, 'out.json["a"]: 1n'],
+    ])(
+      "throws on %s with its location and writes no file",
+      async (_, json, at) => {
+        await expect(writeJsonFile(file, json, options)).rejects.toThrow(
+          `Unsupported JSON value at ${at}`,
+        );
+        await expect(fs.access(file)).rejects.toThrow("ENOENT");
+      },
+    );
+
+    it("accepts an object without a prototype", async () => {
+      const json: unknown = Object.assign(Object.create(null), { a: 1 });
+      expect(JSON.parse(await write(json, options))).toEqual({ a: 1 });
     });
   });
+});
+
+describe("parseInteger", () => {
+  it.each([
+    ["12", 12],
+    ["-3", -3],
+    ["007", 7],
+    [" 5 ", 5],
+  ])("parses %j", (raw, expected) => {
+    expect(parseInteger(raw, "test")).toBe(expected);
+  });
+
+  it.each([
+    "",
+    " ",
+    "1x",
+    "x1",
+    "1.5",
+    "1 2",
+    "0x10",
+    "1e3",
+    "9007199254740993",
+  ])("throws on %j naming the value and its source", (raw) => {
+    expect(() => parseInteger(raw, "Size of foo")).toThrow(
+      `Invalid integer "${raw}" in Size of foo`,
+    );
+  });
+});
+
+describe("parseDecimal", () => {
+  it.each([
+    ["0.25", 0.25],
+    [".5", 0.5],
+    ["-1.0", -1],
+    ["3", 3],
+    ["12.5", 12.5],
+    [".25", 0.25],
+    [" 1 ", 1],
+  ])("parses %j", (raw, expected) => {
+    expect(parseDecimal(raw, "test")).toBe(expected);
+  });
+
+  it.each(["", ".", "0.5x", "x0.5", "0.5.1", "1,5", "NaN", "Infinity"])(
+    "throws on %j naming the value and its source",
+    (raw) => {
+      expect(() => parseDecimal(raw, "prob of foo")).toThrow(
+        `Invalid decimal "${raw}" in prob of foo`,
+      );
+    },
+  );
 });
 
 describe("isErrnoException", () => {

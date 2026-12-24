@@ -1,9 +1,54 @@
-import { extractMeshSizes } from "../generate-prefab-properties-jsons.ts";
+import {
+  extractDensityScores,
+  extractDifficulties,
+  extractMeshSizes,
+} from "../generate-prefab-properties-jsons.ts";
 import { describe, expect, it } from "vitest";
 
 function prefab(props: Record<string, string>) {
   return Object.entries(props).map(([name, value]) => ({ name, value }));
 }
+
+describe("extractDifficulties", () => {
+  it("lists the prefabs with a difficulty above 0", () => {
+    expect(
+      extractDifficulties({
+        tower: prefab({ DifficultyTier: "5" }),
+        house: prefab({ DifficultyTier: "2" }),
+        lot: prefab({ DifficultyTier: "0" }),
+        sign: prefab({}),
+      }),
+    ).toEqual({ house: 2, tower: 5 });
+  });
+
+  it("throws on a malformed DifficultyTier", () => {
+    expect(() =>
+      extractDifficulties({ broken: prefab({ DifficultyTier: "3x" }) }),
+    ).toThrow('Invalid integer "3x" in DifficultyTier of prefab broken');
+  });
+});
+
+describe("extractDensityScores", () => {
+  function withVertices(TotalVertices: string) {
+    return [{ className: "Stats", properties: prefab({ TotalVertices }) }];
+  }
+
+  it("rounds TotalVertices to the nearest 100000", () => {
+    expect(
+      extractDensityScores({
+        low: withVertices("49999"),
+        high: withVertices("250000"),
+        none: prefab({}),
+      }),
+    ).toEqual({ high: 3, low: 0, none: 0 });
+  });
+
+  it.each(["", "x", "280910x"])("throws on the TotalVertices %j", (raw) => {
+    expect(() => extractDensityScores({ broken: withVertices(raw) })).toThrow(
+      `Invalid integer "${raw}" in TotalVertices of prefab broken`,
+    );
+  });
+});
 
 describe("extractMeshSizes", () => {
   it("emits [x, z, y, yOffset] from PrefabSize and YOffset", () => {
@@ -20,12 +65,12 @@ describe("extractMeshSizes", () => {
     ).toEqual({ house: [10, 12, 8, 0] });
   });
 
-  it("throws on a non-integer YOffset", () => {
+  it.each(["-1.5", ""])("throws on the YOffset %j", (YOffset) => {
     expect(() =>
       extractMeshSizes({
-        broken: prefab({ PrefabSize: "10, 8, 12", YOffset: "-1.5" }),
+        broken: prefab({ PrefabSize: "10, 8, 12", YOffset }),
       }),
-    ).toThrow(/YOffset/);
+    ).toThrow(`Invalid integer "${YOffset}" in YOffset of prefab broken`);
   });
 
   it("skips prefabs without a PrefabSize", () => {
