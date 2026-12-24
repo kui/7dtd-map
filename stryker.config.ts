@@ -11,8 +11,10 @@ export default {
     "tools/lib/**/*.ts",
   ],
   ignorePatterns: [
-    // WHY: "public" plus a negation copies all of it. "**/" also covers the public/ of worktrees under .claude/.
-    "**/public/*",
+    // WHY: Claude Code keeps git worktrees of this repository in it.
+    ".claude",
+    // WHY: "public" plus a negation copies all of it.
+    "public/*",
     "!public/game-version.json",
     "e2e",
     "tools/vanilla",
