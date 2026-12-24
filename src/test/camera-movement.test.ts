@@ -131,7 +131,7 @@ describe("tilt", () => {
     const v = setup();
     // WHY: only close to the ground and far from the origin does the horizontal distance round to 0.
     v.hold("Equal", 1, 3500);
-    v.hold("KeyW", 1, 8000);
+    v.hold("KeyW", 1, 72_000);
     const centre = viewCentre(v);
     v.hold("KeyF", 200, 16);
     expect(pitchDeg(v)).toBeCloseTo(90);
@@ -283,6 +283,13 @@ describe("key pan", () => {
       expectPoint(v.camera.position, [x * 100, 2048, 2048 + z * 100]);
     });
   }
+
+  it("covers the same distance on a map drawn at 3m per unit", () => {
+    const v = setup();
+    v.controller.onUpdateTerrain(3 * 2049, TERRAIN);
+    v.hold("KeyD", 1, 3000);
+    expectPoint(viewCentre(v), [100 / 3, 0, 0]);
+  });
 
   it("moves along both axes with two keys", () => {
     const v = setupOneMetrePerUnit();
