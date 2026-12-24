@@ -10,8 +10,6 @@ const MOUSE_BUTTON_BITMASK = {
 
 const UP = new three.Vector3(0, 1, 0);
 const GROUND_PLANE = new three.Plane(UP, 0);
-const TILT_AXIS = new three.Vector3(1, 0, 0);
-const TILT_REFERENCE = new three.Vector3(0, 0, 1);
 /** 90° in radians. */
 const TILT_MAX_RAD = Math.PI / 2;
 /** 30° in radians. */
@@ -57,6 +55,8 @@ export type CameraKeyAction =
   | "zoom-out"
   | "toggle-help"
   | null;
+
+type MovementAction = Exclude<CameraKeyAction, null | "toggle-help">;
 
 interface KeyEventLike {
   code: string;
@@ -114,6 +114,9 @@ export class TerrainViewerCameraController {
   #minY = 1;
   #maxY = 1;
 
+  /** Camera keys that are down, by `KeyboardEvent.code`. */
+  #heldKeys = new Map<string, MovementAction>();
+  /** Direction per axis: 1, -1, or 0. Derived from `#heldKeys`. */
   #speeds = { x: 0, y: 0, tilt: 0, zoom: 0 };
   #panBoost = 1;
   #mouseMove = {
@@ -173,14 +176,20 @@ export class TerrainViewerCameraController {
         options.onToggleHelp?.();
         return;
       }
-      this.#applyKeyAction(action, true);
+      this.#heldKeys.set(event.code, action);
+      this.#updateSpeeds();
       event.preventDefault();
     });
     canvas.addEventListener("keyup", (event) => {
       this.#panBoost = event.shiftKey ? PAN_BOOST_MULTIPLIER : 1;
-      const action = mapCameraKey(event);
-      if (action === null || action === "toggle-help") return;
-      this.#applyKeyAction(action, false);
+      // WHY: not mapCameraKey, which ignores the release while a modifier is down.
+      this.#heldKeys.delete(event.code);
+      this.#updateSpeeds();
+    });
+    // WHY: a key released while the focus is elsewhere sends no keyup here.
+    canvas.addEventListener("blur", () => {
+      this.#heldKeys.clear();
+      this.#updateSpeeds();
     });
     canvas.addEventListener("wheel", (event) => {
       if (canvas !== document.activeElement || event.deltaY === 0) return;
@@ -251,37 +260,14 @@ export class TerrainViewerCameraController {
     this.#moveCameraForward(deltaMsec);
   }
 
-  #applyKeyAction(
-    action: Exclude<CameraKeyAction, null | "toggle-help">,
-    pressed: boolean,
-  ) {
-    const value = pressed ? 1 : 0;
-    switch (action) {
-      case "pan-left":
-        this.#speeds.x = pressed ? -1 : 0;
-        return;
-      case "pan-right":
-        this.#speeds.x = value;
-        return;
-      case "pan-down":
-        this.#speeds.y = pressed ? -1 : 0;
-        return;
-      case "pan-up":
-        this.#speeds.y = value;
-        return;
-      case "tilt-down":
-        this.#speeds.tilt = pressed ? -1 : 0;
-        return;
-      case "tilt-up":
-        this.#speeds.tilt = value;
-        return;
-      case "zoom-out":
-        this.#speeds.zoom = pressed ? -1 : 0;
-        return;
-      case "zoom-in":
-        this.#speeds.zoom = value;
-        return;
-    }
+  #updateSpeeds(): void {
+    const held = new Set(this.#heldKeys.values());
+    const speed = (positive: MovementAction, negative: MovementAction) =>
+      Number(held.has(positive)) - Number(held.has(negative));
+    this.#speeds.x = speed("pan-right", "pan-left");
+    this.#speeds.y = speed("pan-up", "pan-down");
+    this.#speeds.tilt = speed("tilt-up", "tilt-down");
+    this.#speeds.zoom = speed("zoom-in", "zoom-out");
   }
 
   /** Starts a drag at the terrain under the cursor, or at y=0 off the terrain. */
@@ -414,23 +400,25 @@ export class TerrainViewerCameraController {
     const offset = this.#cameraWork.tiltOffset
       .copy(this.camera.position)
       .sub(pivot);
-    offset.applyAxisAngle(TILT_AXIS, deltaRad);
-
-    const totalRad = TILT_REFERENCE.angleTo(offset);
-    const newY = pivot.y + offset.y;
-    const hitsAngleLimit = totalRad < TILT_MIN_RAD || TILT_MAX_RAD < totalRad;
-    const hitsYLimit = newY < this.#minY || this.#maxY < newY;
-    if (hitsAngleLimit) {
-      offset.applyAxisAngle(TILT_AXIS, -deltaRad);
-    } else if (hitsYLimit) {
-      offset.y = Math.max(
+    const tiltRad = three.MathUtils.clamp(
+      Math.atan2(offset.y, offset.z) - deltaRad,
+      TILT_MIN_RAD,
+      TILT_MAX_RAD,
+    );
+    const distance = offset.length();
+    offset.set(
+      0,
+      three.MathUtils.clamp(
+        distance * Math.sin(tiltRad),
         this.#minY - pivot.y,
-        Math.min(this.#maxY - pivot.y, offset.y),
-      );
-    }
+        this.#maxY - pivot.y,
+      ),
+      distance * Math.cos(tiltRad),
+    );
 
     this.camera.position.copy(pivot).add(offset);
-    this.camera.lookAt(pivot);
+    // WHY: not lookAt, which turns slightly off straight down at 90° and so makes the pivot drift.
+    this.camera.rotation.set(-Math.atan2(offset.y, offset.z), 0, 0);
     this.#syncCameraWork();
   }
 }
