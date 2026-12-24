@@ -55,11 +55,14 @@ describe("parseRwgmixerXml", () => {
     await expect(parseRwgmixerXml(file)).rejects.toThrow(file);
   });
 
-  it.each(["1,0", "1,0,x"])("throws on the preview color %s", async (color) => {
-    await writeFile(
-      file,
-      `<rwgmixer><district name="a"><property name="preview_color" value="${color}"/></district></rwgmixer>`,
-    );
-    await expect(parseRwgmixerXml(file)).rejects.toThrow(color);
-  });
+  it.each(["1,0", "1,0,x", "1,0,0.5x", "1,0,"])(
+    "throws on the preview color %s",
+    async (color) => {
+      await writeFile(
+        file,
+        `<rwgmixer><district name="a"><property name="preview_color" value="${color}"/></district></rwgmixer>`,
+      );
+      await expect(parseRwgmixerXml(file)).rejects.toThrow(color);
+    },
+  );
 });

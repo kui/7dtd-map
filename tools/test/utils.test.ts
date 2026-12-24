@@ -6,6 +6,8 @@ import {
   globFiles,
   isErrnoException,
   isStringMap,
+  parseDecimal,
+  parseInteger,
   program,
   writeJsonFile,
 } from "../lib/utils.ts";
@@ -123,6 +125,54 @@ describe("writeJsonFile", () => {
       expect(JSON.parse(await write(json, options))).toEqual({ a: 1 });
     });
   });
+});
+
+describe("parseInteger", () => {
+  it.each([
+    ["12", 12],
+    ["-3", -3],
+    ["007", 7],
+    [" 5 ", 5],
+  ])("parses %j", (raw, expected) => {
+    expect(parseInteger(raw, "test")).toBe(expected);
+  });
+
+  it.each([
+    "",
+    " ",
+    "1x",
+    "x1",
+    "1.5",
+    "1 2",
+    "0x10",
+    "1e3",
+    "9007199254740993",
+  ])("throws on %j naming the value and its source", (raw) => {
+    expect(() => parseInteger(raw, "Size of foo")).toThrow(
+      `Invalid integer "${raw}" in Size of foo`,
+    );
+  });
+});
+
+describe("parseDecimal", () => {
+  it.each([
+    ["0.25", 0.25],
+    [".5", 0.5],
+    ["-1.0", -1],
+    ["3", 3],
+    [" 1 ", 1],
+  ])("parses %j", (raw, expected) => {
+    expect(parseDecimal(raw, "test")).toBe(expected);
+  });
+
+  it.each(["", ".", "0.5x", "x0.5", "0.5.1", "1,5", "NaN", "Infinity"])(
+    "throws on %j naming the value and its source",
+    (raw) => {
+      expect(() => parseDecimal(raw, "prob of foo")).toThrow(
+        `Invalid decimal "${raw}" in prob of foo`,
+      );
+    },
+  );
 });
 
 describe("isErrnoException", () => {

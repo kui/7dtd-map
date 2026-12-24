@@ -11,6 +11,7 @@ import { type District, parseRwgmixerXml } from "./lib/xmls/rwgmixer-xml.ts";
 import { listPrefabXmlPaths, prefabSiblingFiles } from "./lib/prefab-files.ts";
 import {
   handleMain,
+  parseInteger,
   publishDir,
   throttleAll,
   vanillaDir,
@@ -82,13 +83,13 @@ function findClassEntries(
   return undefined;
 }
 
-function extractDifficulties(prefabXmls: PrefabXmls) {
+export function extractDifficulties(prefabXmls: PrefabXmls) {
   return Object.fromEntries(
     Object.entries(prefabXmls)
       .flatMap<[string, number]>(([prefabName, entries]) => {
-        const difficulty = parseInt(
+        const difficulty = parseInteger(
           findValueEntry(entries, "DifficultyTier")?.value ?? "0",
-          10,
+          `DifficultyTier of prefab ${prefabName}`,
         );
         if (difficulty > 0) return [[prefabName, difficulty]];
         else return [];
@@ -109,19 +110,15 @@ export function extractMeshSizes(prefabXmls: PrefabXmls) {
         ([prefabName, entries]) => {
           const raw = findValueEntry(entries, "PrefabSize")?.value;
           if (raw === undefined) return [];
-          const parts = raw.split(",").map((s) => s.trim());
-          const size = parts.map((p) => parseInt(p, 10));
-          if (!isTriple(size) || !parts.every((p) => /^-?\d+$/.test(p))) {
-            throw new Error(
-              `Unexpected PrefabSize "${raw}" in prefab ${prefabName}`,
-            );
-          }
+          const context = `PrefabSize "${raw}" of prefab ${prefabName}`;
+          const size = raw.split(",").map((s) => parseInteger(s, context));
+          if (!isTriple(size)) throw new Error(`Unexpected ${context}`);
           const [x, y, z] = size;
           // WHY: zero or negative footprints belong to embedded parts and have no drawable box.
           if (x <= 0 || z <= 0) return [];
-          const yOffset = parseYOffset(
-            findValueEntry(entries, "YOffset")?.value,
-            prefabName,
+          const yOffset = parseInteger(
+            findValueEntry(entries, "YOffset")?.value ?? "0",
+            `YOffset of prefab ${prefabName}`,
           );
           return [[prefabName, [x, z, y, yOffset]]];
         },
@@ -131,38 +128,22 @@ export function extractMeshSizes(prefabXmls: PrefabXmls) {
 }
 
 /**
- * Parses the `YOffset` property. It is authored as an integer string,
- * so anything else is rejected. Silent coercion would push the drawable
- * box to the wrong depth on a schema change.
- */
-function parseYOffset(raw: string | undefined, prefabName: string): number {
-  if (raw === undefined) return 0;
-  if (!/^-?\d+$/.test(raw.trim())) {
-    throw new Error(`Unexpected YOffset "${raw}" in prefab ${prefabName}`);
-  }
-  return parseInt(raw.trim(), 10);
-}
-
-/**
  * Mirrors `PrefabData.Init`: `DensityScore = (TotalVertices + 50000) /
  * 100000` using C# integer division, so the result is always an int.
  * Prefabs without a `Stats` block (or `TotalVertices=0`) get 0 and
  * become "low density", which the renderer treats as ×0.4 brightness
  * to match the game preview.
  */
-function extractDensityScores(prefabXmls: PrefabXmls) {
+export function extractDensityScores(prefabXmls: PrefabXmls) {
   return Object.fromEntries(
     Object.entries(prefabXmls)
       .flatMap<[string, number]>(([prefabName, entries]) => {
         const stats = findClassEntries(entries, "Stats");
-        const totalVertices = parseInt(
+        const totalVertices = parseInteger(
           (stats && findValueEntry(stats, "TotalVertices")?.value) ?? "0",
-          10,
+          `TotalVertices of prefab ${prefabName}`,
         );
-        const score = Math.trunc(
-          ((Number.isFinite(totalVertices) ? totalVertices : 0) + 50000) /
-            100000,
-        );
+        const score = Math.trunc((totalVertices + 50000) / 100000);
         return [[prefabName, score]];
       })
       .toSorted((a, b) => a[0].localeCompare(b[0])),

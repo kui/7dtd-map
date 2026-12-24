@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { parse as parseXml } from "@libs/xml";
 import { isTriple } from "../../../lib/type-guards.ts";
-import { isRecord, toArray } from "../utils.ts";
+import { isRecord, parseDecimal, toArray } from "../utils.ts";
 
 export interface District {
   name: string;
@@ -24,10 +24,9 @@ interface RawRwgmixerXml {
 }
 
 function parsePreviewColor(raw: string): [number, number, number] {
-  const parts = raw.split(",").map((s) => parseFloat(s.trim()));
-  if (!isTriple(parts) || !parts.every((n) => Number.isFinite(n))) {
-    throw new Error(`Invalid preview_color: ${raw}`);
-  }
+  const context = `preview_color "${raw}"`;
+  const parts = raw.split(",").map((s) => parseDecimal(s, context));
+  if (!isTriple(parts)) throw new Error(`Invalid ${context}`);
   return parts;
 }
 

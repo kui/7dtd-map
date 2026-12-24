@@ -59,6 +59,27 @@ export function requireNonnull<T>(
   return a;
 }
 
+/**
+ * Parses a decimal integer, ignoring surrounding spaces. Unlike `parseInt`,
+ * throws unless the whole string is a number. `context` names the source of
+ * the value in the error message.
+ */
+export function parseInteger(raw: string, context: string): number {
+  const n = /^-?\d+$/.test(raw.trim()) ? Number(raw) : NaN;
+  if (!Number.isSafeInteger(n)) {
+    throw Error(`Invalid integer "${raw}" in ${context}`);
+  }
+  return n;
+}
+
+/** Like `parseInteger`, but for decimals such as `0.5`, `.5` and `1`. */
+export function parseDecimal(raw: string, context: string): number {
+  if (!/^-?(\d+(\.\d+)?|\.\d+)$/.test(raw.trim())) {
+    throw Error(`Invalid decimal "${raw}" in ${context}`);
+  }
+  return Number(raw);
+}
+
 export function handleMain(main: Promise<number>): void {
   void main
     .catch((e: unknown) => {

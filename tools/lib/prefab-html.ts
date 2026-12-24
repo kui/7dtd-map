@@ -4,7 +4,7 @@ import { parseNim } from "./nim-parser.ts";
 import { parseTts } from "./tts-parser.ts";
 import { isPrefabPropertyValue, parsePrefabXml } from "./xmls/prefab-xml.ts";
 import type { Label, LabelId } from "./label-parser.ts";
-import { requireNonnull } from "./utils.ts";
+import { parseInteger, requireNonnull } from "./utils.ts";
 
 interface HtmlModel {
   name: string;
@@ -254,9 +254,9 @@ function parseCsvField<T>(
 }
 
 function parseTriple(raw: string, kind: string): [number, number, number] {
-  const t = raw.split(",").map((s) => parseInt(s, 10));
-  if (!isTriple(t) || !t.every((n) => Number.isFinite(n)))
-    throw new Error(`Invalid sleeper volume ${kind}: ${raw}`);
+  const context = `sleeper volume ${kind} "${raw}"`;
+  const t = raw.split(",").map((s) => parseInteger(s, context));
+  if (!isTriple(t)) throw new Error(`Invalid ${context}`);
   return t;
 }
 
@@ -272,24 +272,16 @@ export function buildSleeperVolumes(
   const groups = [];
   for (let i = 0; i < groupsRaw.length; i += 3) {
     // HACK: the 2nd and 3rd elements of each triple are treated as sleeper counts because the exact 7DTD semantic is unknown.
-    const countMin = parseInt(groupsRaw[i + 1] ?? "", 10);
-    const countMax = parseInt(groupsRaw[i + 2] ?? "", 10);
-    if (isNaN(countMin) || isNaN(countMax)) {
-      throw new Error(
-        `Invalid sleeper volume count: ${String(groupsRaw[i + 1])}, ${String(
-          groupsRaw[i + 2],
-        )}`,
-      );
-    }
-    groups.push({
-      // SAFETY: index i is validated because the preceding countMin/countMax parse already checks i+1 and i+2.
-      // eslint-disable-next-line @typescript-eslint/no-non-null-assertion
-      group: groupsRaw[i]!,
-      count: [countMin, countMax] as [number, number],
-    });
+    const [group = "", min = "", max = ""] = groupsRaw.slice(i, i + 3);
+    const context = `sleeper volume group "${[group, min, max].join(",")}"`;
+    const count: [number, number] = [
+      parseInteger(min, context),
+      parseInteger(max, context),
+    ];
+    groups.push({ group, count });
   }
   const groupIds = parseCsvField(propMap, "SleeperVolumeGroupId", (s) =>
-    parseInt(s, 10),
+    parseInteger(s, "SleeperVolumeGroupId"),
   );
   if (groupIds === undefined) {
     throw new Error("SleeperVolumeGroupId is not found");
@@ -301,7 +293,7 @@ export function buildSleeperVolumes(
     parseCsvField(propMap, "SleeperVolumeGameStageAdjust", (s) => s.trim()) ??
     Array.from(groups, () => "");
   const flags = parseCsvField(propMap, "SleeperVolumeFlags", (s) =>
-    parseInt(s, 10),
+    parseInteger(s, "SleeperVolumeFlags"),
   );
   if (flags === undefined) throw new Error("SleeperVolumeFlags is not found");
   const parseBool = (s: string) => s === "True";

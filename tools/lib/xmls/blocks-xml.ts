@@ -3,6 +3,8 @@ import { parse as parseXml } from "@libs/xml";
 import {
   buildArrayMapByEntries,
   isRecord,
+  parseDecimal,
+  parseInteger,
   requireNonnull,
   toArray,
   vanillaDir,
@@ -141,12 +143,13 @@ export async function loadBlocks(
       const drops = toArray(blockElement.drop).map<BlockDrop>((elem) => ({
         event: elem["@event"],
         name: elem["@name"],
-        count: parseCount(elem["@count"]),
+        count: parseCount(elem["@count"], name),
         tags: elem["@tag"]?.split(",").map((t) => t.trim()) ?? [],
-        prob: elem["@prob"] ? parseFloat(elem["@prob"]) : undefined,
-        stickChance: elem["@stick_chance"]
-          ? parseFloat(elem["@stick_chance"])
-          : undefined,
+        prob: parseOptionalDecimal(elem["@prob"], `drop prob of ${name}`),
+        stickChance: parseOptionalDecimal(
+          elem["@stick_chance"],
+          `drop stick_chance of ${name}`,
+        ),
         toolCategory: elem["@tool_category"] ?? "",
       }));
       const enableDropExtendsOff = blockElement.dropextendsoff !== undefined;
@@ -249,14 +252,18 @@ export class Blocks {
 
   getMaxDamage(block: Block, materials: Materials): number | null {
     const damage = this.getPropertyExtended(block, "MaxDamage")?.value;
-    if (damage) return parseInt(damage, 10);
+    if (damage !== undefined) {
+      return parseInteger(damage, `MaxDamage of block ${block.name}`);
+    }
 
     const materialId = this.getPropertyExtended(block, "Material")?.value;
     if (!materialId) return null;
 
     const material = materials.findById(materialId);
     const materialDamage = material?.properties["MaxDamage"];
-    return materialDamage ? parseInt(materialDamage, 10) : null;
+    return materialDamage === undefined
+      ? null
+      : parseInteger(materialDamage, `MaxDamage of material ${materialId}`);
   }
 
   getDropsExtended(block: Block): BlockDrop[] {
@@ -328,10 +335,21 @@ export class Blocks {
   }
 }
 
-export function parseCount(count: string): NumberRange {
-  const [min, max] = count.split("-").map((s) => parseInt(s, 10));
-  if (min === undefined || isNaN(min) || (max !== undefined && isNaN(max))) {
-    throw new Error(`Invalid count: ${count}`);
+function parseOptionalDecimal(
+  raw: string | undefined,
+  context: string,
+): number | undefined {
+  return raw === undefined ? undefined : parseDecimal(raw, context);
+}
+
+/** Parses `"n"` or `"min,max"`, like `StringParsers.ParseMinMaxCount`. */
+export function parseCount(raw: string, blockName: string): NumberRange {
+  const context = `drop count "${raw}" of ${blockName}`;
+  const [min, max, ...rest] = raw
+    .split(",")
+    .map((s) => parseInteger(s, context));
+  if (min === undefined || rest.length > 0) {
+    throw new Error(`Invalid ${context}`);
   }
-  return max === undefined ? [min, min] : [min, max];
+  return [min, max ?? min];
 }
