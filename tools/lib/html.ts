@@ -1,11 +1,14 @@
 /** Markup that is safe to insert into a page as is. */
-export class Html {
+class Html {
   readonly markup: string;
 
   constructor(markup: string) {
     this.markup = markup;
   }
 }
+
+// WHY: only the type, so no other file can wrap an unescaped string.
+export type { Html };
 
 const ESCAPES: Readonly<Record<string, string>> = {
   "&": "&amp;",

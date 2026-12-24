@@ -121,13 +121,7 @@ function renderPage(model: HtmlModel): Html {
 }
 
 function blockRow(b: BlockCount): Html {
-  return joinHtml([
-    escapedHtml`<tr class="block">`,
-    escapedHtml`<td class="block_name">${b.name}</td>`,
-    escapedHtml`<td class="block_label">${b.localizedName}</td>`,
-    escapedHtml`<td class="block_count">${b.count}</td>`,
-    escapedHtml`</tr>`,
-  ]);
+  return escapedHtml`<tr class="block"><td class="block_name">${b.name}</td><td class="block_label">${b.localizedName}</td><td class="block_count">${b.count}</td></tr>`;
 }
 
 function sleeperVolumeRow(s: SleeperVolume, i: number): Html {
