@@ -1,14 +1,14 @@
 import * as three from "three";
 
 /**
- * Elevation at which `ray` first enters the terrain surface from
- * above, or null on a miss. `geo` must be a `PlaneGeometry` rotated
- * into the XZ ground plane whose vertices were only moved along Y.
+ * Point at which `ray` first enters the terrain surface from above, or
+ * null on a miss. `geo` must be a `PlaneGeometry` rotated into the XZ
+ * ground plane whose vertices were only moved along Y.
  */
-export function terrainHitElevation(
+export function terrainHitPoint(
   geo: three.PlaneGeometry,
   ray: three.Ray,
-): number | null {
+): three.Vector3 | null {
   // WHY: Mesh.raycast tests every triangle (about 80 ms for 2M), which stalls the press, and it can slip through a shared triangle edge.
   const { width, height, widthSegments, heightSegments } = geo.parameters;
   const { origin, direction } = ray;
@@ -23,7 +23,8 @@ export function terrainHitElevation(
   const exit = Math.min(exitX, exitZ);
   if (enter > exit) return null;
   if (exit === Infinity) {
-    return direction.y < 0 ? surfaceElevation(geo, x, z) : null;
+    if (direction.y >= 0) return null;
+    return new three.Vector3(origin.x, surfaceElevation(geo, x, z), origin.z);
   }
 
   const clearance = (t: number) =>
@@ -42,7 +43,7 @@ export function terrainHitElevation(
     const next = clearance(to);
     if (above > 0 && next <= 0) {
       const t = from + ((to - from) * above) / (above - next);
-      return origin.y + direction.y * t;
+      return ray.at(t, new three.Vector3());
     }
     from = to;
     above = next;

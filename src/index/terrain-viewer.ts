@@ -31,7 +31,7 @@ import {
 } from "./terrain-viewer/prefab-boxes.ts";
 import { buildTileIndex, footprintColorRgb } from "../lib/footprint-color.ts";
 import { EXCLUDED_NAME_FRAGMENTS } from "../lib/prefab-hit-index.ts";
-import { terrainHitElevation } from "./terrain-viewer/terrain-hit.ts";
+import { terrainHitPoint } from "./terrain-viewer/terrain-hit.ts";
 import { cursorToNdc } from "./terrain-viewer/cursor-ndc.ts";
 import { TerrainViewerHoverController } from "./terrain-viewer/hover-controller.ts";
 
@@ -179,7 +179,8 @@ export class TerrainViewer {
       {
         onToggleHelp: () => this.#toggleHelp(),
         terrainElevationAt: (ray) =>
-          this.#terrain && terrainHitElevation(this.#terrain.geometry, ray),
+          this.#terrain &&
+          (terrainHitPoint(this.#terrain.geometry, ray)?.y ?? null),
       },
     );
     this.#hover = new TerrainViewerHoverController(
@@ -510,12 +511,15 @@ export class TerrainViewer {
       this.#clickNdc,
       this.#cameraController.camera,
     );
-    const hit = this.#clickRaycaster.intersectObject(this.#terrain)[0];
+    const hit = terrainHitPoint(
+      this.#terrain.geometry,
+      this.#clickRaycaster.ray,
+    );
     if (!hit) return;
     const scaleFactor = (this.#mapSize.width - 1) / this.#terrainSize.width;
-    const gx = Math.round(hit.point.x * scaleFactor);
+    const gx = Math.round(hit.x * scaleFactor);
     // WHY: game z is north-positive, opposite of world z, so negate.
-    const gz = Math.round(-hit.point.z * scaleFactor);
+    const gz = Math.round(-hit.z * scaleFactor);
     const halfW = Math.floor(this.#mapSize.width / 2);
     const halfH = Math.floor(this.#mapSize.height / 2);
     if (gx < -halfW || gx > this.#mapSize.width - 1 - halfW) return;
