@@ -10,21 +10,21 @@ function main() {
     navigator.languages,
   );
   const labelHolder = labelHandler.holder;
-  labelHandler.addListener(async () => {
-    updatePrefabLabels(await labelHolder.get("prefabs"));
-    updateBlockLabels(
-      await labelHolder.get("blocks"),
-      await labelHolder.get("shapes"),
-    );
-  });
-
-  (async () => {
-    updatePrefabLabels(await labelHolder.get("prefabs"));
-    updateBlockLabels(
-      await labelHolder.get("blocks"),
-      await labelHolder.get("shapes"),
-    );
-  })().catch(printError);
+  let latestRun = 0;
+  const updateLabels = async () => {
+    const run = ++latestRun;
+    const prefabLabels = await labelHolder.get("prefabs");
+    if (run !== latestRun) return;
+    updatePrefabLabels(prefabLabels);
+    const [blockLabels, shapeLabels] = await Promise.all([
+      labelHolder.get("blocks"),
+      labelHolder.get("shapes"),
+    ]);
+    if (run !== latestRun) return;
+    updateBlockLabels(blockLabels, shapeLabels);
+  };
+  labelHandler.addListener(updateLabels);
+  updateLabels().catch(printError);
 }
 
 function updatePrefabLabels(labels: Labels) {
