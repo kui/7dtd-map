@@ -15,6 +15,8 @@ class FakeDirHandle {
   kind = "directory" as const;
   name = "workspace";
   files = new Map<string, Blob>();
+  /** Names that cannot be written or removed. */
+  failing = new Set<string>();
 
   constructor(initial: Record<string, string> = {}) {
     for (const [name, text] of Object.entries(initial)) {
@@ -32,6 +34,7 @@ class FakeDirHandle {
       createWritable: () =>
         Promise.resolve({
           write: (data: Blob) => {
+            if (this.failing.has(name)) return Promise.reject(broken());
             this.files.set(name, data);
             return Promise.resolve();
           },
@@ -41,6 +44,7 @@ class FakeDirHandle {
   }
 
   removeEntry(name: string) {
+    if (this.failing.has(name)) return Promise.reject(broken());
     return this.files.delete(name)
       ? Promise.resolve()
       : Promise.reject(notFound());
@@ -53,6 +57,10 @@ class FakeDirHandle {
 
 function notFound() {
   return new DOMException("not found", "NotFoundError");
+}
+
+function broken() {
+  return new DOMException("storage is broken", "UnknownError");
 }
 
 /** Stands in for the file-processor worker: writes "processed <input>". */
@@ -99,6 +107,7 @@ class FakeDialog {
   isOpen = false;
   openCount = 0;
   state = "dragover";
+  error = "";
   /** The rows of the latest progress list. */
   progress: Record<string, string> = {};
 
@@ -108,6 +117,11 @@ class FakeDialog {
   }
   close() {
     this.isOpen = false;
+  }
+  showError(message: string) {
+    this.error = message;
+    this.state = "error";
+    this.open();
   }
   createProgression(names: string[]) {
     this.progress = Object.fromEntries(names.map((n) => [n, "processing"]));
@@ -119,7 +133,10 @@ class FakeDialog {
   }
 }
 
-function setup(initialFiles: Record<string, string> = {}) {
+function setup(
+  initialFiles: Record<string, string> = {},
+  openWorkspace?: (workspace: MapDir) => Promise<MapDir>,
+) {
   const dir = new FakeDirHandle(initialFiles);
   const workspace = new MapDir(dir as unknown as FileSystemDirectoryHandle);
   const processor = new FakeProcessor(workspace);
@@ -158,7 +175,7 @@ function setup(initialFiles: Record<string, string> = {}) {
         selectBundled = fn;
       },
     } as unknown as BundledMapHandler,
-    Promise.resolve(workspace),
+    openWorkspace?.(workspace) ?? Promise.resolve(workspace),
   );
   const updates: MapFileName[][] = [];
   handler.addListener((names) => {
@@ -167,6 +184,7 @@ function setup(initialFiles: Record<string, string> = {}) {
 
   return {
     handler,
+    dir,
     processor,
     dialog,
     updates,
@@ -215,17 +233,18 @@ function file(name: string, directory?: string): File {
   return f;
 }
 
-function fileEntry(name: string): FileSystemEntry {
+function fileEntry(name: string, content = name): FileSystemEntry {
   return {
     name,
     isFile: true,
     isDirectory: false,
     file: (resolve: (f: File) => void) => {
-      resolve(new File([name], name));
+      resolve(new File([content], name));
     },
   } as unknown as FileSystemEntry;
 }
 
+/** Like Chromium, returns at most 100 entries per `readEntries()` call. */
 function directoryEntry(
   name: string,
   children: FileSystemEntry[],
@@ -238,8 +257,8 @@ function directoryEntry(
       let remaining = children;
       return {
         readEntries: (resolve: (entries: FileSystemEntry[]) => void) => {
-          resolve(remaining);
-          remaining = [];
+          resolve(remaining.slice(0, 100));
+          remaining = remaining.slice(100);
         },
       };
     },
@@ -417,9 +436,9 @@ describe("FileHandler: drag and drop", () => {
 
     await app.drop([
       directoryEntry("My World", [
-        ...WORLD_FILES.map(fileEntry),
+        ...WORLD_FILES.map((n) => fileEntry(n)),
         fileEntry("main.ttw"),
-        directoryEntry("Region", [fileEntry("prefabs.xml")]),
+        directoryEntry("Region", [fileEntry("prefabs.xml", "nested")]),
       ]),
     ]);
 
@@ -428,6 +447,48 @@ describe("FileHandler: drag and drop", () => {
       new Set(Object.keys(LOADED_WORLD)),
     ]);
     expect(app.announcedMapNames).toEqual(["My World"]);
+  });
+
+  it("reads every batch of a large folder", async () => {
+    const app = setup();
+    const junk = Array.from({ length: 250 }, (_, i) => fileEntry(`${i}.txt`));
+
+    await app.drop([
+      directoryEntry("My World", [...junk, fileEntry("prefabs.xml")]),
+    ]);
+
+    expect(await app.contents()).toEqual({ "prefabs.xml": "prefabs.xml" });
+  });
+
+  it("shows why a dropped folder cannot be read", async () => {
+    const app = setup();
+    const unreadable = {
+      name: "My World",
+      isFile: false,
+      isDirectory: true,
+      createReader: () => ({
+        readEntries: (_: unknown, reject: (e: unknown) => void) => {
+          reject(new DOMException("folder is gone", "NotFoundError"));
+        },
+      }),
+    } as unknown as FileSystemEntry;
+
+    await expect(app.drop([unreadable])).rejects.toThrow("folder is gone");
+
+    expect(app.dialog).toMatchObject({
+      isOpen: true,
+      state: "error",
+      error: "folder is gone",
+    });
+    expect(app.handler.isProcessing).toBe(false);
+  });
+
+  it("closes the dialog when the drop has no file entry", async () => {
+    const app = setup();
+
+    await app.drop([]);
+
+    expect(app.dialog.isOpen).toBe(false);
   });
 
   it("loads a single dropped file without renaming the map", async () => {
@@ -569,43 +630,170 @@ describe("FileHandler: while and after processing", () => {
     const app = setup();
     const gate = Promise.withResolvers<undefined>();
     app.processor.gate = gate.promise;
+    app.mapNameInput.value = "Current";
 
     app.pick([file("biomes.png")]);
     await vi.waitFor(() => {
       expect(app.dialog.isOpen).toBe(true);
     });
+    expect(app.handler.isProcessing).toBe(true);
     expect(app.dialog.state).toBe("processing");
     expect(app.dialog.progress).toEqual({ "biomes.png": "processing" });
 
+    // WHY: the user can close the dialog with Esc, which does not stop the load.
+    app.dialog.close();
     await expect(app.selectBundledMap("Navezgane")).rejects.toThrow(
       "Already processing",
     );
+    expect(app.dialog.isOpen).toBe(true);
+    expect(app.dialog.state).toBe("processing");
+    expect(app.mapNameInput.value).toBe("Current");
+    expect(app.handler.isProcessing).toBe(true);
+
     gate.resolve(undefined);
     await app.nextUpdate();
 
     expect(await app.contents()).toEqual({
       "biomes.png": "processed biomes.png",
     });
+    await vi.waitFor(() => {
+      expect(app.handler.isProcessing).toBe(false);
+    });
+    expect(app.dialog.isOpen).toBe(false);
   });
 
-  it("reports a file that fails and does not announce it", async () => {
+  it("is processing before the workspace is available", async () => {
+    const gate = Promise.withResolvers<undefined>();
+    const app = setup({}, async (workspace) => {
+      await gate.promise;
+      return workspace;
+    });
+
+    app.pick([file("prefabs.xml")]);
+    expect(app.handler.isProcessing).toBe(true);
+    await expect(app.selectBundledMap("Navezgane")).rejects.toThrow(
+      "Already processing",
+    );
+    gate.resolve(undefined);
+    await app.nextUpdate();
+
+    expect(await app.contents()).toEqual({ "prefabs.xml": "prefabs.xml" });
+  });
+
+  it("is processing while a dropped folder is being listed", async () => {
+    const app = setup();
+
+    const dropped = app.drop([
+      directoryEntry("My World", [fileEntry("prefabs.xml")]),
+    ]);
+    expect(app.handler.isProcessing).toBe(true);
+    await dropped;
+
+    expect(app.handler.isProcessing).toBe(false);
+  });
+
+  it("shows a file that fails and announces only the files stored before it", async () => {
     const app = setup();
     app.processor.failing.add("biomes.png");
 
-    app.pick([file("biomes.png")]);
+    app.pick([
+      file("map_info.xml"),
+      file("splat3_processed.png"),
+      file("biomes.png"),
+      file("prefabs.xml"),
+    ]);
     await vi.waitFor(() => {
       expect(errors).toHaveLength(1);
     });
 
-    expect(await app.contents()).toEqual({});
+    expect(await app.contents()).toEqual({
+      "map_info.xml": "map_info.xml",
+      "splat3.png": "processed splat3_processed.png",
+    });
+    expect(app.updates).toEqual([["map_info.xml", "splat3.png"]]);
+    expect(app.dialog).toMatchObject({
+      isOpen: true,
+      state: "error",
+      error: "Failed to load biomes.png: Worker reported failure",
+    });
+    expect(app.dialog.progress["biomes.png"]).toBe("processing");
+  });
+
+  it("does not announce a file that could not be written", async () => {
+    const app = setup();
+    app.dir.failing.add("prefabs.xml");
+
+    await expect(
+      app.drop([fileEntry("map_info.xml"), fileEntry("prefabs.xml")]),
+    ).rejects.toThrow("Failed to load prefabs.xml: storage is broken");
+
+    expect(app.updates).toEqual([["map_info.xml"]]);
+  });
+
+  it("announces nothing when the first file fails", async () => {
+    const app = setup();
+    app.processor.failing.add("biomes.png");
+
+    await expect(app.drop([fileEntry("biomes.png")])).rejects.toThrow();
+
+    expect(app.updates).toEqual([]);
+  });
+
+  it("shows a map file that cannot be removed and does not announce it", async () => {
+    const app = setup({ "biomes.png": "x" });
+    app.dir.failing.add("biomes.png");
+
+    app.clickClear();
+    await vi.waitFor(() => {
+      expect(errors).toHaveLength(1);
+    });
+
     expect(app.updates.flat()).not.toContain("biomes.png");
-    expect(app.dialog.progress["biomes.png"]).not.toBe("completed");
+    expect(app.dialog).toMatchObject({
+      isOpen: true,
+      state: "error",
+      error: "Failed to remove biomes.png: storage is broken",
+    });
+  });
+
+  it("shows the failed file even if a listener fails too", async () => {
+    const app = setup();
+    app.processor.failing.add("biomes.png");
+    app.handler.addListener(() => {
+      throw new Error("listener failed");
+    });
+
+    await expect(
+      app.drop([fileEntry("prefabs.xml"), fileEntry("biomes.png")]),
+    ).rejects.toThrow("Failed to load biomes.png");
+
+    expect(app.dialog.error).toContain("Failed to load biomes.png");
+    expect(errors).toEqual([new Error("listener failed")]);
+  });
+
+  it("shows a listener failure after the files are stored", async () => {
+    const app = setup();
+    app.handler.addListener(() => {
+      throw new Error("listener failed");
+    });
+
+    await expect(app.drop([fileEntry("prefabs.xml")])).rejects.toThrow(
+      "listener failed",
+    );
+
+    expect(app.dialog).toMatchObject({
+      isOpen: true,
+      state: "error",
+      error: "listener failed",
+    });
+    expect(app.handler.isProcessing).toBe(false);
   });
 
   it("loads again after the dialog of a failed load is closed", async () => {
     const app = setup();
     app.processor.failing.add("biomes.png");
     await expect(app.drop([fileEntry("biomes.png")])).rejects.toThrow();
+    expect(app.handler.isProcessing).toBe(false);
 
     app.dialog.close();
     await app.drop([fileEntry("prefabs.xml")]);

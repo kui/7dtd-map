@@ -98,10 +98,12 @@ function main() {
   const dialogHandler = new DialogHandler({
     dialog: component("dialog", HTMLDialogElement),
     processingFiles: component("processing-files", HTMLUListElement),
+    errorMessage: component("error-message", HTMLElement),
   });
   const dndHandler = new DndHandler(
     { dragovered: document.body },
     dialogHandler,
+    () => fileHandler.isProcessing,
   );
   const bundledMapHandler = new BundledMapHandler({
     select: component("bundled-map-select", HTMLSelectElement),

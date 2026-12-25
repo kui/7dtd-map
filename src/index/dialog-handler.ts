@@ -6,6 +6,7 @@ const STATUS = ["dragover", "processing", "error"] as const;
 interface Doms {
   dialog: HTMLDialogElement;
   processingFiles: HTMLUListElement;
+  errorMessage: HTMLElement;
 }
 
 export class DialogHandler {
@@ -32,6 +33,12 @@ export class DialogHandler {
 
   close() {
     this.#doms.dialog.close();
+  }
+
+  showError(message: string) {
+    this.#doms.errorMessage.textContent = message;
+    this.state = "error";
+    this.open();
   }
 
   createProgression(taskNames: string[]): FileProgressionIndicator {
