@@ -101,7 +101,8 @@ function main() {
     errorMessage: component("error-message", HTMLElement),
   });
   const dndHandler = new DndHandler(
-    { dragovered: document.body },
+    // WHY: body can be shorter than the window; the area below it belongs to the root element.
+    { dragovered: document.documentElement },
     dialogHandler,
     () => fileHandler.isProcessing,
   );

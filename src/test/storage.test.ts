@@ -173,14 +173,16 @@ describe("MapDir.remove() idempotency", () => {
 });
 
 describe("MapDir.put() resource handling", () => {
-  it("closes the writable even when write() throws (Blob path)", async () => {
-    let closed = false;
-    const writable = {
+  it("reports why write() failed (Blob path)", async () => {
+    // WHY: a real stream whose write() failed also rejects close(), with another error.
+    const stream = new WritableStream<Blob>({
       write: () => Promise.reject(new Error("disk full")),
-      close: () => {
-        closed = true;
-        return Promise.resolve();
-      },
+    });
+    const writer = stream.getWriter();
+    writer.closed.catch(() => {});
+    const writable = {
+      write: (data: Blob) => writer.write(data),
+      close: () => writer.close(),
     } as unknown as FileSystemWritableFileStream;
     const fileHandle = {
       createWritable: () => Promise.resolve(writable),
@@ -193,7 +195,17 @@ describe("MapDir.put() resource handling", () => {
     await expect(dir.put("biomes.png", new Blob(["x"]))).rejects.toThrow(
       "disk full",
     );
-    expect(closed).toBe(true);
+  });
+
+  it("closes the writable after the write (Blob path)", async () => {
+    const { dir, fake } = buildMapDir();
+    const writable = new FakeWritable();
+    const handle = await fake.getFileHandle("biomes.png", { create: true });
+    handle.createWritable = () => Promise.resolve(writable);
+
+    await dir.put("biomes.png", new Blob(["x"]));
+
+    expect(writable.closed).toBe(true);
   });
 
   it("does not double-close on the ReadableStream path", async () => {

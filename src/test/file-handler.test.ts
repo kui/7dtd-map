@@ -93,7 +93,9 @@ class FakeProcessor {
   async #process(message: FileProcessorInputMessage) {
     await this.gate;
     this.processed.push(message.name);
-    if (this.failing.has(message.name)) return { ok: false };
+    if (this.failing.has(message.name)) {
+      return { ok: false, message: "wrong PNG signature" };
+    }
     const source =
       "blob" in message ? await message.blob.text() : `url ${message.url}`;
     const name = getMapFileName(message.name);
@@ -240,6 +242,17 @@ function fileEntry(name: string, content = name): FileSystemEntry {
     isDirectory: false,
     file: (resolve: (f: File) => void) => {
       resolve(new File([content], name));
+    },
+  } as unknown as FileSystemEntry;
+}
+
+function unreadableEntry(name: string): FileSystemEntry {
+  return {
+    name,
+    isFile: true,
+    isDirectory: false,
+    file: (_: unknown, reject: (e: unknown) => void) => {
+      reject(new DOMException("file is gone", "NotFoundError"));
     },
   } as unknown as FileSystemEntry;
 }
@@ -483,6 +496,53 @@ describe("FileHandler: drag and drop", () => {
     expect(app.handler.isProcessing).toBe(false);
   });
 
+  it.each([
+    ["in a folder", (e: FileSystemEntry[]) => [directoryEntry("My World", e)]],
+    ["among several files", (e: FileSystemEntry[]) => e],
+  ])("names the map file %s that cannot be read", async (_, wrap) => {
+    const app = setup();
+    const entries = [fileEntry("prefabs.xml"), unreadableEntry("dtm.raw")];
+
+    await expect(app.drop(wrap(entries))).rejects.toThrow();
+
+    expect(app.dialog).toMatchObject({
+      isOpen: true,
+      state: "error",
+      error: "Failed to load dtm.raw: file is gone",
+    });
+    expect(await app.contents()).toEqual({});
+  });
+
+  it("loads the map files even if an unrelated file cannot be read", async () => {
+    const app = setup();
+
+    await app.drop([
+      directoryEntry("My World", [
+        unreadableEntry("main.ttw"),
+        fileEntry("dtm.raw"),
+        fileEntry("prefabs.xml"),
+      ]),
+    ]);
+
+    expect(await app.contents()).toEqual({
+      "dtm_block.raw.gz": "processed dtm.raw",
+      "prefabs.xml": "prefabs.xml",
+    });
+  });
+
+  it("ignores a subfolder that has the name of a map file", async () => {
+    const app = setup();
+
+    await app.drop([
+      directoryEntry("My World", [
+        directoryEntry("dtm.raw", []),
+        fileEntry("prefabs.xml"),
+      ]),
+    ]);
+
+    expect(await app.contents()).toEqual({ "prefabs.xml": "prefabs.xml" });
+  });
+
   it("closes the dialog when the drop has no file entry", async () => {
     const app = setup();
 
@@ -714,7 +774,7 @@ describe("FileHandler: while and after processing", () => {
     expect(app.dialog).toMatchObject({
       isOpen: true,
       state: "error",
-      error: "Failed to load biomes.png: Worker reported failure",
+      error: "Failed to load biomes.png: wrong PNG signature",
     });
     expect(app.dialog.progress["biomes.png"]).toBe("processing");
   });

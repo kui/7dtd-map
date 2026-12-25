@@ -20,6 +20,7 @@ import {
 import { isOneOf } from "../../lib/type-guards.ts";
 import * as storage from "../lib/storage.ts";
 import { basename, fetchCompleteBlob, printError } from "../lib/utils.ts";
+import { errorMessage } from "../lib/errors.ts";
 import * as events from "../lib/events.ts";
 import { runOneshotWorker } from "../lib/oneshot-worker.ts";
 
@@ -180,18 +181,10 @@ export class FileHandler {
     if (!entry) return;
     if (entries.length === 1 && isDirectory(entry)) {
       this.#setMapName(entry.name);
-      const files = await Promise.all(
-        (await listEntries(entry)).flatMap((e) =>
-          isFile(e) ? [toFile(e)] : [],
-        ),
-      );
-      await this.#pushFiles(files);
+      await this.#pushFiles(await readFiles(await listEntries(entry)));
       return;
     }
-    const files = await Promise.all(
-      entries.flatMap((e) => (isFile(e) ? [toFile(e)] : [])),
-    );
-    await this.#pushFiles(files);
+    await this.#pushFiles(await readFiles(entries));
   }
 
   async #pushUrls(urls: string[], alreadyProcessed = false) {
@@ -263,10 +256,7 @@ export class FileHandler {
       } catch (e) {
         await announce().catch(printError);
         const action = "remove" in resource ? "remove" : "load";
-        throw new Error(
-          `Failed to ${action} ${resource.name}: ${errorMessage(e)}`,
-          { cause: e },
-        );
+        throw resourceError(action, resource.name, e);
       }
       progression?.setState(resource.name, "completed");
     }
@@ -330,8 +320,14 @@ export class FileHandler {
   }
 }
 
-function errorMessage(e: unknown): string {
-  return e instanceof Error ? e.message : String(e);
+function resourceError(action: "load" | "remove", name: string, e: unknown) {
+  return new Error(`Failed to ${action} ${name}: ${errorMessage(e)}`, {
+    cause: e,
+  });
+}
+
+function isLoadable(name: string): boolean {
+  return isMapFileName(name) || isProcessRequired(name);
 }
 
 function isProcessRequired(name: string): name is ProcessRequiredFileName {
@@ -392,10 +388,24 @@ function isDirectory(
   return entry.isDirectory;
 }
 
-function toFile(entry: FileSystemFileEntry): Promise<File> {
-  return new Promise((resolve, reject) => {
-    entry.file(resolve, reject);
-  });
+function readFiles(entries: FileSystemEntry[]): Promise<File[]> {
+  return Promise.all(
+    entries.filter(isFile).flatMap((entry) => {
+      if (isLoadable(entry.name)) return [toFile(entry)];
+      console.warn("Ignore file: name=", entry.name);
+      return [];
+    }),
+  );
+}
+
+async function toFile(entry: FileSystemFileEntry): Promise<File> {
+  try {
+    return await new Promise((resolve, reject) => {
+      entry.file(resolve, reject);
+    });
+  } catch (e) {
+    throw resourceError("load", entry.name, e);
+  }
 }
 
 async function listEntries(

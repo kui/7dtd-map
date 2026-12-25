@@ -9,3 +9,7 @@ export class MultipleErrors extends Error {
     return this.#causes;
   }
 }
+
+export function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e);
+}

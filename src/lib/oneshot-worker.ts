@@ -8,13 +8,16 @@
  * Wire-format result that the worker posts back. Shared between the
  * worker-side and main-thread modules.
  */
-export type OneshotWorkerResult<T> = { ok: true; value: T } | { ok: false };
+export type OneshotWorkerResult<T> =
+  | { ok: true; value: T }
+  | { ok: false; message: string };
 
 /**
  * Post `input` to a one-shot worker and await its single result message.
- * Terminates the worker on any outcome. Throws if the worker reported
- * failure (the rich error was already logged in the worker console via
- * printError) or died before responding.
+ * Terminates the worker on any outcome. Throws an Error with the worker's
+ * message if the worker reported failure (the full error was already logged
+ * in the worker console via printError), and throws if it died before
+ * responding.
  */
 export async function runOneshotWorker<TIn, TOut>(
   worker: Worker,
@@ -23,7 +26,7 @@ export async function runOneshotWorker<TIn, TOut>(
   const promise = awaitOneshotWorker<OneshotWorkerResult<TOut>>(worker);
   worker.postMessage(input);
   const result = await promise;
-  if (!result.ok) throw new Error("Worker reported failure");
+  if (!result.ok) throw new Error(result.message);
   return result.value;
 }
 

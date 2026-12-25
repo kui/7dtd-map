@@ -3,12 +3,13 @@
  * for a single input message, does work, posts one result, and exits.
  *
  * Errors thrown inside `main` are logged in full (object + stack) by
- * printError, then surfaced to the main thread as a typed failure
- * sentinel. The main-thread wrapper (`runOneshotWorker`) throws on that
- * sentinel — the rich error has already been logged here, so the
- * main-thread Error is only a control-flow signal.
+ * printError, then surfaced to the main thread as a typed failure that
+ * carries only the error message. The main-thread wrapper
+ * (`runOneshotWorker`) throws an Error with that message; the object and
+ * stack are only in the log here.
  */
 import { printError } from "../../lib/utils.ts";
+import { errorMessage } from "../../lib/errors.ts";
 import type { OneshotWorkerResult } from "../../lib/oneshot-worker.ts";
 
 /**
@@ -32,9 +33,9 @@ export function handleOneshotWorker<TIn, TOut>(
       transfer = getTransfer(value);
     } catch (e) {
       printError(e);
-      result = { ok: false };
+      result = { ok: false, message: errorMessage(e) };
     }
-    self.postMessage(result, transfer);
+    self.postMessage(result, { transfer });
     self.close();
   };
 }
