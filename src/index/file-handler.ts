@@ -3,7 +3,10 @@ import type {
   FileProcessorOutputMessage,
 } from "../worker/types.ts";
 import type { BundledMapHandler } from "./bundled-map-handler.ts";
-import type { DialogHandler } from "./dialog-handler.ts";
+import type {
+  DialogHandler,
+  FileProgressionIndicator,
+} from "./dialog-handler.ts";
 import type { DndHandler } from "./dnd-handler.ts";
 
 import type { MapFileName } from "../../lib/map-files.ts";
@@ -17,6 +20,7 @@ import {
 import { isOneOf } from "../../lib/type-guards.ts";
 import * as storage from "../lib/storage.ts";
 import { basename, fetchCompleteBlob, printError } from "../lib/utils.ts";
+import { errorMessage } from "../lib/errors.ts";
 import * as events from "../lib/events.ts";
 import { runOneshotWorker } from "../lib/oneshot-worker.ts";
 
@@ -73,6 +77,7 @@ export class FileHandler {
   #workspace: Promise<storage.MapDir>;
   #depletedFileHandler = new DepletedFileHandler();
   #listeners = new events.ListenerManager<EventMessage>();
+  #processing = false;
 
   constructor(
     doms: Doms,
@@ -92,22 +97,30 @@ export class FileHandler {
       const files = Array.from(doms.files.files);
       // WHY: webkitdirectory selections expose the chosen directory via the first file's webkitRelativePath ("<dir>/<file>"). Use it so the Map Name row gets the same immediate feedback as drag-and-drop.
       const dir = files[0]?.webkitRelativePath.split("/")[0];
-      if (dir) this.#setMapName(dir);
-      this.#pushFiles(files).catch(printError);
+      this.#runExclusively(async () => {
+        if (dir) this.#setMapName(dir);
+        await this.#pushFiles(files);
+      }).catch(printError);
     });
     doms.clearMap.addEventListener("click", () => {
-      this.#setMapName("");
-      this.#clear().catch(printError);
+      this.#runExclusively(async () => {
+        this.#setMapName("");
+        await this.#clear();
+      }).catch(printError);
     });
-    dndHandler.addListener(({ files }) => this.#pushEntries(files));
+    dndHandler.addListener(({ files }) =>
+      this.#runExclusively(() => this.#pushEntries(files)),
+    );
     bundledMapHandler.addListener(async ({ mapName, mapDir }) => {
       console.log("Select bundled map", mapName);
-      this.#setMapName(mapName);
-      await this.#pushUrls(
-        Array.from(MAP_FILE_NAMES).map((name) => `${mapDir}/${name}`),
-        // WHY: bundled world files are preprocessed by tools/copy-map-files.ts, so no further preprocessing is needed.
-        true,
-      );
+      await this.#runExclusively(async () => {
+        this.#setMapName(mapName);
+        await this.#pushUrls(
+          Array.from(MAP_FILE_NAMES).map((name) => `${mapDir}/${name}`),
+          // WHY: bundled world files are preprocessed by tools/copy-map-files.ts, so no further preprocessing is needed.
+          true,
+        );
+      });
     });
   }
 
@@ -121,6 +134,28 @@ export class FileHandler {
 
   addListener(fn: events.Listener<EventMessage>) {
     this.#listeners.addListener(fn);
+  }
+
+  get isProcessing() {
+    return this.#processing;
+  }
+
+  async #runExclusively(task: () => Promise<void>) {
+    if (this.#processing) {
+      // WHY: the user can close the progress with Esc, and would then see no reason for the refusal.
+      this.#dialogHandler.open();
+      throw new Error("Already processing");
+    }
+    this.#processing = true;
+    try {
+      await task();
+      this.#dialogHandler.close();
+    } catch (e) {
+      this.#dialogHandler.showError(errorMessage(e));
+      throw e;
+    } finally {
+      this.#processing = false;
+    }
   }
 
   async #pushFiles(files: File[]) {
@@ -146,18 +181,10 @@ export class FileHandler {
     if (!entry) return;
     if (entries.length === 1 && isDirectory(entry)) {
       this.#setMapName(entry.name);
-      const files = await Promise.all(
-        (await listEntries(entry)).flatMap((e) =>
-          isFile(e) ? [toFile(e)] : [],
-        ),
-      );
-      await this.#pushFiles(files);
+      await this.#pushFiles(await readFiles(await listEntries(entry)));
       return;
     }
-    const files = await Promise.all(
-      entries.flatMap((e) => (isFile(e) ? [toFile(e)] : [])),
-    );
-    await this.#pushFiles(files);
+    await this.#pushFiles(await readFiles(entries));
   }
 
   async #pushUrls(urls: string[], alreadyProcessed = false) {
@@ -193,14 +220,8 @@ export class FileHandler {
   }
 
   async #process(resourceList: ResourceLike[]) {
-    if (
-      this.#dialogHandler.isOpen &&
-      this.#dialogHandler.state === "processing"
-    ) {
-      throw new Error("Already processing");
-    }
     this.#dialogHandler.state = "processing";
-    let progression = null;
+    let progression: FileProgressionIndicator | null = null;
     if (resourceList.some((r) => !("remove" in r))) {
       progression = this.#dialogHandler.createProgression(
         resourceList.map(({ name }) => name),
@@ -211,6 +232,10 @@ export class FileHandler {
     const workspace = await this.#workspace;
     const resourceNames = resourceList.map(({ name }) => name);
     const processedNames: MapFileName[] = [];
+    const announce = async () => {
+      if (processedNames.length === 0) return;
+      await this.#listeners.dispatch(processedNames);
+    };
 
     // TODO parallelize
     for (const resource of resourceList) {
@@ -226,53 +251,61 @@ export class FileHandler {
         continue;
       }
 
-      if (this.#depletedFileHandler.isSupport(resource.name)) {
-        this.#depletedFileHandler.handle(
-          resource.name,
-          "remove" in resource,
-          "alreadyProcessed" in resource && resource.alreadyProcessed,
-        );
-      }
-
-      if ("remove" in resource) {
-        console.log("Remove", resource.name);
-        processedNames.push(resource.name);
-        await workspace.remove(resource.name);
-      } else if (
-        isNeverProcessRequiredResource(resource) ||
-        (isStateRequiredResource(resource) && resource.alreadyProcessed)
-      ) {
-        console.log("Copy", resource.name);
-        processedNames.push(resource.name);
-        if ("blob" in resource) {
-          await workspace.put(resource.name, resource.blob);
-        } else {
-          await workspace.put(
-            resource.name,
-            await fetchCompleteBlob(resource.url),
-          );
-        }
-      } else if (
-        isAlwaysProcessRequiredResource(resource) ||
-        (isStateRequiredResource(resource) && !resource.alreadyProcessed)
-      ) {
-        console.log("Process", resource.name);
-        console.time(`Process ${resource.name}`);
-        const result = await this.#processInWorker(resource);
-        console.timeEnd(`Process ${resource.name}`);
-        console.log("Processed", result.name, "size=", result.size);
-        processedNames.push(result.name);
-      } else {
-        throw new Error(`Unexpected resource: ${resource.name}`);
+      try {
+        processedNames.push(await this.#store(resource, workspace));
+      } catch (e) {
+        await announce().catch(printError);
+        const action = "remove" in resource ? "remove" : "load";
+        throw resourceError(action, resource.name, e);
       }
       progression?.setState(resource.name, "completed");
     }
 
-    if (processedNames.length > 0) {
-      await this.#listeners.dispatch(processedNames);
+    await announce();
+  }
+
+  /** Resolves to the name of the map file that was written or removed. */
+  async #store(
+    resource: ResourceLike,
+    workspace: storage.MapDir,
+  ): Promise<MapFileName> {
+    if (this.#depletedFileHandler.isSupport(resource.name)) {
+      this.#depletedFileHandler.handle(
+        resource.name,
+        "remove" in resource,
+        "alreadyProcessed" in resource && resource.alreadyProcessed,
+      );
     }
 
-    this.#dialogHandler.close();
+    if ("remove" in resource) {
+      console.log("Remove", resource.name);
+      await workspace.remove(resource.name);
+      return resource.name;
+    } else if (
+      isNeverProcessRequiredResource(resource) ||
+      (isStateRequiredResource(resource) && resource.alreadyProcessed)
+    ) {
+      console.log("Copy", resource.name);
+      await workspace.put(
+        resource.name,
+        "blob" in resource
+          ? resource.blob
+          : await fetchCompleteBlob(resource.url),
+      );
+      return resource.name;
+    } else if (
+      isAlwaysProcessRequiredResource(resource) ||
+      (isStateRequiredResource(resource) && !resource.alreadyProcessed)
+    ) {
+      console.log("Process", resource.name);
+      console.time(`Process ${resource.name}`);
+      const result = await this.#processInWorker(resource);
+      console.timeEnd(`Process ${resource.name}`);
+      console.log("Processed", result.name, "size=", result.size);
+      return result.name;
+    } else {
+      throw new Error(`Unexpected resource: ${resource.name}`);
+    }
   }
 
   #processInWorker(
@@ -285,6 +318,16 @@ export class FileHandler {
     this.#doms.mapName.value = name;
     this.#doms.mapName.dispatchEvent(new Event("input", { bubbles: true }));
   }
+}
+
+function resourceError(action: "load" | "remove", name: string, e: unknown) {
+  return new Error(`Failed to ${action} ${name}: ${errorMessage(e)}`, {
+    cause: e,
+  });
+}
+
+function isLoadable(name: string): boolean {
+  return isMapFileName(name) || isProcessRequired(name);
 }
 
 function isProcessRequired(name: string): name is ProcessRequiredFileName {
@@ -345,19 +388,39 @@ function isDirectory(
   return entry.isDirectory;
 }
 
-function toFile(entry: FileSystemFileEntry): Promise<File> {
-  return new Promise((resolve, reject) => {
-    entry.file(resolve, reject);
-  });
+function readFiles(entries: FileSystemEntry[]): Promise<File[]> {
+  return Promise.all(
+    entries.filter(isFile).flatMap((entry) => {
+      if (isLoadable(entry.name)) return [toFile(entry)];
+      console.warn("Ignore file: name=", entry.name);
+      return [];
+    }),
+  );
 }
 
-function listEntries(
+async function toFile(entry: FileSystemFileEntry): Promise<File> {
+  try {
+    return await new Promise((resolve, reject) => {
+      entry.file(resolve, reject);
+    });
+  } catch (e) {
+    throw resourceError("load", entry.name, e);
+  }
+}
+
+async function listEntries(
   entry: FileSystemDirectoryEntry,
 ): Promise<FileSystemEntry[]> {
-  return new Promise((resolve, reject) => {
-    const reader = entry.createReader();
-    reader.readEntries(resolve, reject);
-  });
+  const reader = entry.createReader();
+  const entries: FileSystemEntry[] = [];
+  for (;;) {
+    const batch = await new Promise<FileSystemEntry[]>((resolve, reject) => {
+      reader.readEntries(resolve, reject);
+    });
+    // WHY: a call returns only part of a large folder; an empty batch marks the end.
+    if (batch.length === 0) return entries;
+    entries.push(...batch);
+  }
 }
 
 type DeplateOrPreferedFileName =

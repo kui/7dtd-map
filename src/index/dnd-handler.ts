@@ -10,15 +10,15 @@ interface Doms {
 }
 
 /**
- * Tracks nested dragenter/dragleave pairs so we only react to the
- * outermost boundary crossings. `dragenter` and `dragleave` fire for
+ * Tracks nested dragenter/dragleave pairs so we only react when the
+ * cursor leaves the outermost boundary. `dragenter` and `dragleave` fire for
  * every child element the cursor crosses, so a naive `close()` on
  * `dragleave` would fire while the cursor is still over the page.
  * Incrementing on enter and decrementing on leave returns the counter
  * to 0 only when the cursor truly leaves the target.
  */
 export interface DragCounter {
-  enter(): boolean;
+  enter(): void;
   leave(): boolean;
   reset(): void;
 }
@@ -28,7 +28,6 @@ export function createDragCounter(): DragCounter {
   return {
     enter() {
       depth++;
-      return depth === 1;
     },
     leave() {
       depth--;
@@ -47,33 +46,38 @@ export function createDragCounter(): DragCounter {
 export class DndHandler {
   #listeners = new events.ListenerManager<EventMessage>();
 
-  constructor(dom: Doms, dialogHandler: DialogHandler) {
+  constructor(
+    dom: Doms,
+    dialogHandler: DialogHandler,
+    isProcessing: () => boolean,
+  ) {
     const counter = createDragCounter();
 
     dom.dragovered.addEventListener("dragenter", (event) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
-      if (counter.enter()) {
-        dialogHandler.state = "dragover";
-        dialogHandler.open();
-      }
+      // INVARIANT: count every crossing, even while processing, because processing can start or end in the middle of a drag.
+      counter.enter();
+      if (isProcessing() || dialogHandler.isOpen) return;
+      dialogHandler.state = "dragover";
+      dialogHandler.open();
     });
     dom.dragovered.addEventListener("dragover", (event) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
-      event.dataTransfer.dropEffect = "copy";
+      event.dataTransfer.dropEffect = isProcessing() ? "none" : "copy";
     });
     dom.dragovered.addEventListener("dragleave", (event) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
-      if (counter.leave()) {
-        dialogHandler.close();
-      }
+      if (!counter.leave() || isProcessing()) return;
+      if (dialogHandler.state === "dragover") dialogHandler.close();
     });
     dom.dragovered.addEventListener("drop", (event) => {
       if (!event.dataTransfer?.types.includes("Files")) return;
       event.preventDefault();
       // WHY: drop consumes the dragenter without firing a matching dragleave, so reset the counter to keep it consistent for the next drag.
       counter.reset();
+      if (isProcessing()) return;
       this.#listeners.dispatchNoAwait({
         files: Array.from(event.dataTransfer.items).flatMap(
           (item) => item.webkitGetAsEntry() ?? [],

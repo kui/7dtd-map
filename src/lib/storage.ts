@@ -65,11 +65,9 @@ export class MapDir {
     const file = await this.#dir.getFileHandle(name, { create: true });
     const writable = await file.createWritable();
     if (data instanceof ArrayBuffer || data instanceof Blob) {
-      try {
-        await writable.write(data);
-      } finally {
-        await writable.close();
-      }
+      // INVARIANT: a failed write() already errors the stream; close() would then throw a different error and hide the cause.
+      await writable.write(data);
+      await writable.close();
     } else {
       // INVARIANT: do not close() again here because pipeTo already closes the writable (preventClose defaults to false).
       await data.pipeTo(writable);
