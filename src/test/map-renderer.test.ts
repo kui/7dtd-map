@@ -126,3 +126,29 @@ test("outlines all white footprints in one stroke beneath every fill", async () 
     "stroke",
   ]);
 });
+
+test("fills a footprint with its district colour at half opacity", async () => {
+  const marker: GlyphMarker = { d: "", anchor: { x: 0, y: 0 } };
+  const renderer = new MapRenderer(
+    new OffscreenCanvas(1, 1),
+    marker,
+    marker,
+    () => Promise.resolve({ cabin: [20, 30, 10, 0] }),
+    () => Promise.resolve({ cabin: 1 }),
+    () => Promise.resolve({ commercial: "#0a80ff" }),
+  );
+  renderer.prefabSignAlpha = 0;
+  renderer.allPrefabs = [
+    prefab("rwg_tile_commercial_01", 0, 0),
+    prefab("cabin", 10, 10),
+  ];
+
+  await renderer.update();
+
+  expect(
+    draws.filter((d) => d.rects.length > 0).map(({ op, color }) => [op, color]),
+  ).toEqual([
+    ["fill", "rgba(10, 128, 255, 0.5)"],
+    ["stroke", "#0a80ff"],
+  ]);
+});
