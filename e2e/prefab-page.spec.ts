@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, test as baseTest } from "@playwright/test";
 import { test } from "./fixtures.ts";
 
 // WHY: only farm_19 and remnant_house_modern_04 have translated prefab labels, and neither has a block named in shapes.json.
@@ -176,4 +176,73 @@ test.describe("prefab page", () => {
     await expect(prefabLabel).toHaveText("Ferme de la famille Soyer");
     await expect(label).toHaveText("Climatiseur");
   });
+
+  test("translates to a language already chosen in another tab", async ({
+    page,
+    context,
+  }) => {
+    await page.goto(PREFAB_PAGE);
+    const otherTab = await context.newPage();
+    await otherTab.goto(PREFAB_PAGE);
+    await otherTab.selectOption("#label-lang", "german");
+    await expect(otherTab.locator(".prefab_label")).toHaveText(
+      "Soyer-Familienfarm",
+    );
+
+    await page.selectOption("#label-lang", "german");
+    await expect(page.locator(".prefab_label")).toHaveText(
+      "Soyer-Familienfarm",
+    );
+    await expect(blockLabel(page, "airConditioner")).toHaveText("Klimaanlage");
+  });
+
+  test("shows the language select and the labels in one language after going back", async ({
+    page,
+  }) => {
+    await page.goto(PREFAB_PAGE);
+    await page.selectOption("#label-lang", "german");
+    await page.goto(SHAPE_PAGE);
+    await page.selectOption("#label-lang", "french");
+
+    // WHY: the browser restores form values just before pageshow, so an earlier check would pass regardless.
+    await page.addInitScript(() => {
+      window.addEventListener("pageshow", () => {
+        document.documentElement.dataset["shown"] = "";
+      });
+    });
+    await page.goBack();
+    await expect(page.locator("html[data-shown]")).toBeAttached();
+    await expect(page.locator(".prefab_label")).toHaveText(
+      "Ferme de la famille Soyer",
+    );
+    await expect(page.locator("#label-lang")).toHaveValue("french");
+  });
+
+  // WHY: the shared fixture rejects the console errors that a failed request causes.
+  baseTest(
+    "shows English labels for a label file that fails to load",
+    async ({ page }) => {
+      await page.route("**/labels/german/prefabs.json", (route) =>
+        route.fulfill({ status: 503 }),
+      );
+      await page.route("**/labels/french/blocks.json", (route) =>
+        route.fulfill({ status: 503 }),
+      );
+      await page.goto(PREFAB_PAGE);
+      const prefabLabel = page.locator(".prefab_label");
+      const label = blockLabel(page, "airConditioner");
+
+      await page.selectOption("#label-lang", "french");
+      await expect(prefabLabel).toHaveText("Ferme de la famille Soyer");
+      await expect(label).toHaveText("Air Conditioner");
+
+      await page.selectOption("#label-lang", "german");
+      await expect(prefabLabel).toHaveText("Soyer Family Farm");
+      await expect(label).toHaveText("Klimaanlage");
+
+      await page.selectOption("#label-lang", "french");
+      await expect(prefabLabel).toHaveText("Ferme de la famille Soyer");
+      await expect(label).toHaveText("Air Conditioner");
+    },
+  );
 });
