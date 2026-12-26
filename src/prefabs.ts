@@ -184,6 +184,8 @@ class PrefabsHandler {
   }
 
   async init() {
+    // WHY: the controls can change while this loads, so read them afterwards.
+    const all = await this.#fetchPrefabs();
     this.#worker.postMessage({
       prefabFilterRegexp: this.#doms.prefabFilter.value,
       blockFilterRegexp: this.#doms.blockFilter.value,
@@ -192,7 +194,7 @@ class PrefabsHandler {
       preExcludes: readPreExcludes(this.#doms),
       onlyNew: this.#doms.onlyNew.checked,
       language: this.#labelHandler.language,
-      all: await this.#fetchPrefabs(),
+      all,
     });
   }
 }

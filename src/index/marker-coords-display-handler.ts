@@ -50,6 +50,8 @@ export class MarkerCoordsDisplayHandler {
       this.#lastCoords = coords;
       this.#update().catch(printError);
     });
+
+    labelHandler.addListener(() => this.#update());
   }
 
   async #update() {

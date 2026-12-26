@@ -65,4 +65,21 @@ describe("PrefabTooltipHandler", () => {
     expect(controller.hide).toHaveBeenCalledOnce();
     expect(controller.showFor).not.toHaveBeenCalled();
   });
+
+  it("hides when the cursor leaves while the labels are loading", async () => {
+    using time = useFakeTime(0);
+    const { store, controller } = setup();
+    controller.showFor.mockReturnValue(new Promise(() => {}));
+
+    await store.set({
+      coords: gameCoords({ x: 1, z: 2 }),
+      clientPoint: { x: 300, y: 400 },
+    });
+    await time.tickAsync(10);
+    expect(controller.showFor).toHaveBeenCalledOnce();
+
+    await store.set({ coords: null, clientPoint: null });
+    await time.tickAsync(50);
+    expect(controller.hide).toHaveBeenCalledOnce();
+  });
 });

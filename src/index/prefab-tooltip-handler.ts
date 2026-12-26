@@ -96,11 +96,12 @@ export class PrefabTooltipHandler {
     }
     const meshSizes = await this.#meshSizes;
     this.#currentHit = hit;
-    await this.#controller.showFor(
-      hit,
-      ["click", "dblclick", "shift-click"],
-      () => this.#anchor(clientPoint, hit, this.#mapSize, meshSizes),
-    );
+    // WHY: awaiting this would hold back the next update, so the tooltip could not hide while labels load.
+    this.#controller
+      .showFor(hit, ["click", "dblclick", "shift-click"], () =>
+        this.#anchor(clientPoint, hit, this.#mapSize, meshSizes),
+      )
+      .catch(printError);
   }
 
   /**
