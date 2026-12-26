@@ -73,6 +73,7 @@ type EventMessage = MapFileName[];
 export class FileHandler {
   #doms: Doms;
   #dialogHandler: DialogHandler;
+  #bundledMapHandler: BundledMapHandler;
   #processorFactory: () => Worker;
   #workspace: Promise<storage.MapDir>;
   #depletedFileHandler = new DepletedFileHandler();
@@ -89,6 +90,7 @@ export class FileHandler {
   ) {
     this.#doms = doms;
     this.#dialogHandler = dialogHandler;
+    this.#bundledMapHandler = bundledMapHandler;
     this.#processorFactory = processorFactory;
     this.#workspace = workspace;
 
@@ -161,6 +163,7 @@ export class FileHandler {
   }
 
   async #pushFiles(files: File[]) {
+    this.#bundledMapHandler.clearSelection();
     await this.#process(
       files.flatMap((file) => {
         const name = file.name;
@@ -216,6 +219,7 @@ export class FileHandler {
   }
 
   async #clear() {
+    this.#bundledMapHandler.clearSelection();
     await this.#process(
       Array.from(MAP_FILE_NAMES).map((name) => ({ name, remove: true })),
     );

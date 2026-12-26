@@ -1,4 +1,5 @@
 import { mkdir, writeFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { expect, type Page, test as base } from "@playwright/test";
 import { encode } from "fast-png";
 import { test } from "./fixtures.ts";
@@ -24,6 +25,42 @@ function storedSizes(page: Page): Promise<Record<string, number>> {
     }
     return sizes;
   });
+}
+
+/** Serves tiny bundled maps. `respond` may delay or fail a map. */
+async function openPageWithTinyMaps(
+  page: Page,
+  respond: (mapName: string) => Promise<number> = () => Promise.resolve(200),
+) {
+  await page.route("**/maps/*/*", async (route) => {
+    const [mapName = "", file = ""] = route
+      .request()
+      .url()
+      .split("/")
+      .slice(-2);
+    if (file === "map_info.xml") {
+      const body = `<MapInfo><property name="HeightMapSize" value="16,16" /></MapInfo>`;
+      await route.fulfill({ status: await respond(mapName), body });
+    } else if (file === "prefabs.xml") {
+      await route.fulfill({ body: PREFABS_XML });
+    } else if (file === "dtm_block.raw.gz") {
+      await route.fulfill({ body: gzipSync(Buffer.alloc(16 * 16)) });
+    } else {
+      await route.fulfill({ body: png(16) });
+    }
+  });
+  await page.goto("/index.html");
+  const select = page.locator("#bundled-map-select");
+  await expect(select.locator("option")).not.toHaveCount(1);
+  return {
+    select,
+    dialog: page.locator("#dialog"),
+    expectLoaded: async (mapName: string) => {
+      await expect(page.locator("#map-name")).toHaveValue(mapName);
+      await expect(page.locator("#dialog")).toBeHidden();
+      await expect(select).toHaveValue(mapName);
+    },
+  };
 }
 
 /** Sends drag events through the browser, as a drag from the desktop does. */
@@ -274,27 +311,115 @@ base(
   },
 );
 
-base("loads a bundled map that is chosen again", async ({ page }) => {
-  let requests = 0;
-  await page.route("**/maps/Navezgane/map_info.xml", async (route) => {
-    requests++;
-    await route.fulfill({ status: 500 });
-  });
-  await page.goto("/index.html");
-  const select = page.locator("#bundled-map-select");
-  await expect(select.locator("option")).not.toHaveCount(1);
-  const dialog = page.locator("#dialog");
+// WHY: the tests below press keys because selectOption() dispatches change by itself, even if the browser would not.
+// WHY: `base` because loading a map while the previous one is being drawn can log a read error.
+base("steps through the bundled maps with the keyboard", async ({ page }) => {
+  const { select, expectLoaded } = await openPageWithTinyMaps(page);
 
-  for (const expected of [1, 2]) {
-    // WHY: selectOption() dispatches change by itself, even if the browser would not.
-    await select.press("n");
-    await expect(page.locator("#error-message")).toBeVisible();
-    expect(requests).toBe(expected);
-    await expect(page.locator("#map-name")).toHaveValue("Navezgane");
-    await dialog.getByRole("button", { name: "Close" }).click();
-    await expect(dialog).toBeHidden();
+  for (const [key, mapName] of [
+    ["ArrowDown", "Navezgane"],
+    ["ArrowDown", "Pregen06k01"],
+    ["ArrowDown", "Pregen06k02"],
+    ["p", "Pregen08k01"],
+  ] as const) {
+    await select.press(key);
+    await expectLoaded(mapName);
   }
 });
+
+base(
+  "loads the same bundled map again after another change",
+  async ({ page }) => {
+    const { select, expectLoaded } = await openPageWithTinyMaps(page);
+    await select.press("n");
+    await expectLoaded("Navezgane");
+
+    await page.locator("#clear-map").click();
+    await expect(select).toHaveValue("");
+    // WHY: nothing on the page shows when clearing ends, and a choice before that is refused.
+    await expect(async () => {
+      await expect(page.locator("#dialog")).toBeHidden();
+      await select.press("n");
+      await expect(page.locator("#map-name")).toHaveValue("Navezgane", {
+        timeout: 500,
+      });
+    }).toPass();
+    await expectLoaded("Navezgane");
+
+    await page.locator("#files").evaluate((input: HTMLInputElement) => {
+      input.webkitdirectory = false;
+    });
+    await page
+      .locator("#files")
+      .setInputFiles([
+        { name: "biomes.png", mimeType: "image/png", buffer: png(16) },
+      ]);
+    await expect(select).toHaveValue("");
+    await expect(page.locator("#dialog")).toBeHidden();
+    await select.press("n");
+    await expectLoaded("Navezgane");
+  },
+);
+
+base(
+  "loads a bundled map that is chosen again after it failed",
+  async ({ page }) => {
+    let status = 500;
+    const { select, dialog, expectLoaded } = await openPageWithTinyMaps(
+      page,
+      () => Promise.resolve(status),
+    );
+
+    const logged = page.waitForEvent("console", (message) =>
+      message.text().includes("Failed to load map_info.xml"),
+    );
+    await select.press("n");
+    await expect(page.locator("#error-message")).toBeVisible();
+    await logged;
+    await expect(page.locator("#prefabs-list li")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    status = 200;
+    await select.press("n");
+
+    await expect(page.locator("#prefabs-list li")).toHaveCount(1);
+    await expectLoaded("Navezgane");
+  },
+);
+
+for (const { outcome, status, shown } of [
+  { outcome: "succeeds", status: 200, shown: "Pregen06k01" },
+  { outcome: "fails", status: 500, shown: "" },
+]) {
+  base(
+    `loads a refused bundled map once the first load ${outcome}`,
+    async ({ page }) => {
+      const release = Promise.withResolvers<undefined>();
+      const { select, dialog, expectLoaded } = await openPageWithTinyMaps(
+        page,
+        async (mapName) => {
+          if (mapName === "Navezgane") return 200;
+          await release.promise;
+          return status;
+        },
+      );
+      await select.press("p");
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+
+      await select.press("n");
+      await expect(dialog).toBeVisible();
+      await expect(select).toHaveValue("");
+
+      release.resolve(undefined);
+      if (status === 200) await expect(dialog).toBeHidden();
+      else await dialog.getByRole("button", { name: "Close" }).click();
+      await expect(select).toHaveValue(shown);
+      await select.press("n");
+      await expectLoaded("Navezgane");
+    },
+  );
+}
 
 // WHY: `base` because every ignored file logs a console warning.
 base(

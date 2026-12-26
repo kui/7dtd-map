@@ -177,6 +177,7 @@ function setup(
       addListener: (fn: typeof selectBundled) => {
         selectBundled = fn;
       },
+      clearSelection: () => {},
     } as unknown as BundledMapHandler,
     openWorkspace?.(workspace) ?? Promise.resolve(workspace),
   );
