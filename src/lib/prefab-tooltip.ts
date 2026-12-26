@@ -42,9 +42,8 @@ const HINT_HTML: Record<TooltipHint, string> = {
 class PrefabTooltip {
   #dom: HTMLElement;
   /**
-   * Rebuild `innerHTML` only when the shown prefab changes so hovering
-   * within one POI does not re-request the `<img>` (and flash) on
-   * every sample.
+   * Rebuild `innerHTML` only when the content changes so hovering within
+   * one POI does not re-request the `<img>` (and flash) on every sample.
    */
   #shownKey: string | null = null;
 
@@ -57,7 +56,9 @@ class PrefabTooltip {
   }
 
   render(content: TooltipContent): void {
-    const key = [content.prefab.name, ...content.hints].join("|");
+    const key = [content.prefab.name, content.label, ...content.hints].join(
+      "|",
+    );
     if (this.#shownKey === key) return;
     const safeName = escapeHtml(content.prefab.name);
     const safeLabel = escapeHtml(content.label);
@@ -114,6 +115,8 @@ export class PrefabTooltipController {
    * never renders.
    */
   #token = 0;
+  /** The latest `showFor` arguments, or `null` once hidden. */
+  #request: Parameters<PrefabTooltipController["showFor"]> | null = null;
 
   constructor(
     tooltip: HTMLElement,
@@ -126,6 +129,10 @@ export class PrefabTooltipController {
     this.#difficulties = difficulties;
     this.#addedVersions = addedVersions;
     this.#latestAddedVersion = addedVersions.then(latestAddedVersion);
+
+    labelHandler.addListener(async () => {
+      if (this.#request) await this.showFor(...this.#request);
+    });
 
     // WHY: track Shift globally so the hint highlight flips the moment the modifier is pressed or released, without needing pointer movement.
     globalThis.addEventListener("keydown", (e) => {
@@ -148,6 +155,7 @@ export class PrefabTooltipController {
     anchor: () => { left: number; top: number },
   ): Promise<void> {
     const token = ++this.#token;
+    this.#request = [prefab, hints, anchor];
     const [labels, difficulties, addedVersions, latestVersion] =
       await Promise.all([
         this.#labelHandler.holder.get("prefabs"),
@@ -171,6 +179,7 @@ export class PrefabTooltipController {
 
   hide(): void {
     this.#token++;
+    this.#request = null;
     this.#view.hide();
   }
 
