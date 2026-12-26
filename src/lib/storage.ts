@@ -62,23 +62,39 @@ export class MapDir {
     data: ArrayBuffer | Blob | ReadableStream<Uint8Array>,
   ) {
     console.debug("put", name);
+    await this.write(name, async (writable) => {
+      if (data instanceof ArrayBuffer || data instanceof Blob) {
+        // INVARIANT: a failed write() already errors the stream; close() would then throw a different error and hide the cause.
+        await writable.write(data);
+        await writable.close();
+      } else {
+        // INVARIANT: do not close() again here because pipeTo already closes the writable (preventClose defaults to false).
+        await data.pipeTo(writable);
+      }
+    });
+  }
+
+  /** `fill` must close the writable. If it fails, the earlier file stays. */
+  async write(
+    name: MapFileName,
+    fill: (writable: FileSystemWritableFileStream) => Promise<void>,
+  ) {
     const file = await this.#dir.getFileHandle(name, { create: true });
-    const writable = await file.createWritable();
-    if (data instanceof ArrayBuffer || data instanceof Blob) {
-      // INVARIANT: a failed write() already errors the stream; close() would then throw a different error and hide the cause.
-      await writable.write(data);
-      await writable.close();
-    } else {
-      // INVARIANT: do not close() again here because pipeTo already closes the writable (preventClose defaults to false).
-      await data.pipeTo(writable);
+    let writable: FileSystemWritableFileStream | undefined;
+    try {
+      writable = await file.createWritable();
+      await fill(writable);
+    } catch (e) {
+      // WHY: OPFS does not remove a file that still has an open writable.
+      await writable?.abort().catch(() => {});
+      await this.#removeIfEmpty(name).catch(() => {});
+      throw e;
     }
   }
 
-  async createWritable(
-    name: MapFileName,
-  ): Promise<FileSystemWritableFileStream> {
-    const file = await this.#dir.getFileHandle(name, { create: true });
-    return await file.createWritable();
+  // WHY: getFileHandle() creates a zero-byte entry, which breaks every later page load if a failed write leaves it (#246).
+  async #removeIfEmpty(name: MapFileName) {
+    if ((await this.size(name)) === 0) await this.remove(name);
   }
 
   async get(name: MapFileName): Promise<File | null> {

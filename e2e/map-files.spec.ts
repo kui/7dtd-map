@@ -1,10 +1,67 @@
 import { mkdir, writeFile } from "node:fs/promises";
+import { gzipSync } from "node:zlib";
 import { expect, type Page, test as base } from "@playwright/test";
+import { encode } from "fast-png";
 import { test } from "./fixtures.ts";
 
 const PREFABS_XML = `<prefabs>
   <decoration type="model" name="abandoned_house_01" position="0,0,0" rotation="0" />
 </prefabs>`;
+
+function png(size: number): Buffer {
+  const data = new Uint8Array(size * size * 4).fill(255);
+  return Buffer.from(encode({ width: size, height: size, data }));
+}
+
+/** The sizes of the files in the OPFS workspace. */
+function storedSizes(page: Page): Promise<Record<string, number>> {
+  return page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const workspace = await root.getDirectoryHandle("workspace");
+    const sizes: Record<string, number> = {};
+    for await (const [name, handle] of workspace.entries()) {
+      const file = await (handle as FileSystemFileHandle).getFile();
+      sizes[name] = file.size;
+    }
+    return sizes;
+  });
+}
+
+/** Serves tiny bundled maps. `respond` may delay or fail a map. */
+async function openPageWithTinyMaps(
+  page: Page,
+  respond: (mapName: string) => Promise<number> = () => Promise.resolve(200),
+) {
+  await page.route("**/maps/*/*", async (route) => {
+    const [mapName = "", file = ""] = route
+      .request()
+      .url()
+      .split("/")
+      .slice(-2);
+    if (file === "map_info.xml") {
+      const body = `<MapInfo><property name="HeightMapSize" value="16,16" /></MapInfo>`;
+      await route.fulfill({ status: await respond(mapName), body });
+    } else if (file === "prefabs.xml") {
+      await route.fulfill({ body: PREFABS_XML });
+    } else if (file === "dtm_block.raw.gz") {
+      await route.fulfill({ body: gzipSync(Buffer.alloc(16 * 16)) });
+    } else {
+      await route.fulfill({ body: png(16) });
+    }
+  });
+  await page.goto("/index.html");
+  const select = page.locator("#bundled-map-select");
+  await expect(select.locator("option")).not.toHaveCount(1);
+  return {
+    select,
+    dialog: page.locator("#dialog"),
+    expectLoaded: async (mapName: string) => {
+      await expect(page.locator("#map-name")).toHaveValue(mapName);
+      await expect(page.locator("#dialog")).toBeHidden();
+      await expect(select).toHaveValue(mapName);
+    },
+  };
+}
 
 /** Sends drag events through the browser, as a drag from the desktop does. */
 async function startDrag(page: Page, files: string[]) {
@@ -178,7 +235,191 @@ base("shows that the browser storage is full", async ({ page, baseURL }) => {
   await expect(page.locator("#error-message")).toHaveText(
     /^Failed to load prefabs\.xml: .*quota/i,
   );
+  expect(await storedSizes(page)).toEqual({});
 });
+
+// WHY: `base` because the shared fixture fails a test on console errors, and a failed load logs one.
+base("a file that fails to load changes nothing", async ({ page }) => {
+  await page.goto("/index.html");
+  await page.locator("#files").evaluate((input: HTMLInputElement) => {
+    input.webkitdirectory = false;
+  });
+  const dialog = page.locator("#dialog");
+  const pick = (name: string, buffer: Buffer) =>
+    page.locator("#files").setInputFiles([{ name, mimeType: "", buffer }]);
+  const failToLoad = async (name: string) => {
+    await pick(name, Buffer.from("junk"));
+    await expect(page.locator("#error-message")).toHaveText(
+      `Failed to load ${name}: wrong PNG signature`,
+    );
+    await dialog.getByRole("button", { name: "Close" }).click();
+  };
+
+  await failToLoad("splat3.png");
+  expect(await storedSizes(page)).toEqual({});
+  await expect(page.locator("body")).not.toHaveClass(/\buse-splat3-png\b/);
+
+  await pick("splat3.png", png(16));
+  await expect(page.locator("body")).toHaveClass(/\buse-splat3-png\b/);
+  await expect(dialog).toBeHidden();
+  const stored = await storedSizes(page);
+  expect(Object.keys(stored)).toEqual(["splat3.png"]);
+  expect(stored["splat3.png"]).toBeGreaterThan(0);
+
+  await failToLoad("splat3_processed.png");
+  expect(await storedSizes(page)).toEqual(stored);
+  await page.reload();
+  await expect(page.locator("body")).toHaveClass(/\buse-splat3-png\b/);
+});
+
+base(
+  "loads a corrected file that is picked again",
+  async ({ page }, testInfo) => {
+    const file = testInfo.outputPath("biomes.png");
+    await writeFile(file, "junk");
+    await page.goto("/index.html");
+    // WHY: Chromium skips change only for the same files, not for the same folder.
+    await page.locator("#files").evaluate((input: HTMLInputElement) => {
+      input.webkitdirectory = false;
+    });
+    const cdp = await page.context().newCDPSession(page);
+    // WHY: setInputFiles() dispatches change by itself, even if the browser would not.
+    const pickFile = async () => {
+      const { root } = await cdp.send("DOM.getDocument");
+      const { nodeId } = await cdp.send("DOM.querySelector", {
+        nodeId: root.nodeId,
+        selector: "#files",
+      });
+      await cdp.send("DOM.setFileInputFiles", { nodeId, files: [file] });
+    };
+
+    await pickFile();
+    await expect(page.locator("#error-message")).toHaveText(
+      "Failed to load biomes.png: wrong PNG signature",
+    );
+    await page
+      .locator("#dialog")
+      .getByRole("button", { name: "Close" })
+      .click();
+    await writeFile(file, png(16));
+    await pickFile();
+
+    await expect
+      .poll(async () => (await storedSizes(page))["biomes.png"] ?? 0)
+      .toBeGreaterThan(0);
+    await expect(page.locator("#dialog")).toBeHidden();
+  },
+);
+
+// WHY: the tests below press keys because selectOption() dispatches change by itself, even if the browser would not.
+// WHY: `base` because loading a map while the previous one is being drawn can log a read error.
+base("steps through the bundled maps with the keyboard", async ({ page }) => {
+  const { select, expectLoaded } = await openPageWithTinyMaps(page);
+
+  for (const [key, mapName] of [
+    ["ArrowDown", "Navezgane"],
+    ["ArrowDown", "Pregen06k01"],
+    ["ArrowDown", "Pregen06k02"],
+    ["p", "Pregen08k01"],
+  ] as const) {
+    await select.press(key);
+    await expectLoaded(mapName);
+  }
+});
+
+base(
+  "loads the same bundled map again after another change",
+  async ({ page }) => {
+    const { select, expectLoaded } = await openPageWithTinyMaps(page);
+    await select.press("n");
+    await expectLoaded("Navezgane");
+
+    await page.locator("#clear-map").click();
+    await expect(select).toHaveValue("");
+    // WHY: nothing on the page shows when clearing ends, and a choice before that is refused.
+    await expect(async () => {
+      await expect(page.locator("#dialog")).toBeHidden();
+      await select.press("n");
+      await expect(page.locator("#map-name")).toHaveValue("Navezgane", {
+        timeout: 500,
+      });
+    }).toPass();
+    await expectLoaded("Navezgane");
+
+    await page.locator("#files").evaluate((input: HTMLInputElement) => {
+      input.webkitdirectory = false;
+    });
+    await page
+      .locator("#files")
+      .setInputFiles([
+        { name: "biomes.png", mimeType: "image/png", buffer: png(16) },
+      ]);
+    await expect(select).toHaveValue("");
+    await expect(page.locator("#dialog")).toBeHidden();
+    await select.press("n");
+    await expectLoaded("Navezgane");
+  },
+);
+
+base(
+  "loads a bundled map that is chosen again after it failed",
+  async ({ page }) => {
+    let status = 500;
+    const { select, dialog, expectLoaded } = await openPageWithTinyMaps(
+      page,
+      () => Promise.resolve(status),
+    );
+
+    const logged = page.waitForEvent("console", (message) =>
+      message.text().includes("Failed to load map_info.xml"),
+    );
+    await select.press("n");
+    await expect(page.locator("#error-message")).toBeVisible();
+    await logged;
+    await expect(page.locator("#prefabs-list li")).toHaveCount(0);
+    await dialog.getByRole("button", { name: "Close" }).click();
+    status = 200;
+    await select.press("n");
+
+    await expect(page.locator("#prefabs-list li")).toHaveCount(1);
+    await expectLoaded("Navezgane");
+  },
+);
+
+for (const { outcome, status, shown } of [
+  { outcome: "succeeds", status: 200, shown: "Pregen06k01" },
+  { outcome: "fails", status: 500, shown: "" },
+]) {
+  base(
+    `loads a refused bundled map once the first load ${outcome}`,
+    async ({ page }) => {
+      const release = Promise.withResolvers<undefined>();
+      const { select, dialog, expectLoaded } = await openPageWithTinyMaps(
+        page,
+        async (mapName) => {
+          if (mapName === "Navezgane") return 200;
+          await release.promise;
+          return status;
+        },
+      );
+      await select.press("p");
+      await expect(dialog).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(dialog).toBeHidden();
+
+      await select.press("n");
+      await expect(dialog).toBeVisible();
+      await expect(select).toHaveValue("");
+
+      release.resolve(undefined);
+      if (status === 200) await expect(dialog).toBeHidden();
+      else await dialog.getByRole("button", { name: "Close" }).click();
+      await expect(select).toHaveValue(shown);
+      await select.press("n");
+      await expectLoaded("Navezgane");
+    },
+  );
+}
 
 // WHY: `base` because every ignored file logs a console warning.
 base(

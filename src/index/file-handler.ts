@@ -73,6 +73,7 @@ type EventMessage = MapFileName[];
 export class FileHandler {
   #doms: Doms;
   #dialogHandler: DialogHandler;
+  #bundledMapHandler: BundledMapHandler;
   #processorFactory: () => Worker;
   #workspace: Promise<storage.MapDir>;
   #depletedFileHandler = new DepletedFileHandler();
@@ -89,12 +90,15 @@ export class FileHandler {
   ) {
     this.#doms = doms;
     this.#dialogHandler = dialogHandler;
+    this.#bundledMapHandler = bundledMapHandler;
     this.#processorFactory = processorFactory;
     this.#workspace = workspace;
 
     doms.files.addEventListener("change", () => {
       if (!doms.files.files) return;
       const files = Array.from(doms.files.files);
+      // WHY: the browser fires no change event when the same files are picked again.
+      doms.files.value = "";
       // WHY: webkitdirectory selections expose the chosen directory via the first file's webkitRelativePath ("<dir>/<file>"). Use it so the Map Name row gets the same immediate feedback as drag-and-drop.
       const dir = files[0]?.webkitRelativePath.split("/")[0];
       this.#runExclusively(async () => {
@@ -159,6 +163,7 @@ export class FileHandler {
   }
 
   async #pushFiles(files: File[]) {
+    this.#bundledMapHandler.clearSelection();
     await this.#process(
       files.flatMap((file) => {
         const name = file.name;
@@ -214,6 +219,7 @@ export class FileHandler {
   }
 
   async #clear() {
+    this.#bundledMapHandler.clearSelection();
     await this.#process(
       Array.from(MAP_FILE_NAMES).map((name) => ({ name, remove: true })),
     );
@@ -253,6 +259,7 @@ export class FileHandler {
 
       try {
         processedNames.push(await this.#store(resource, workspace));
+        this.#updateSplatWarning(resource);
       } catch (e) {
         await announce().catch(printError);
         const action = "remove" in resource ? "remove" : "load";
@@ -264,19 +271,20 @@ export class FileHandler {
     await announce();
   }
 
+  #updateSplatWarning(resource: ResourceLike) {
+    if (!this.#depletedFileHandler.isSupport(resource.name)) return;
+    this.#depletedFileHandler.handle(
+      resource.name,
+      "remove" in resource,
+      "alreadyProcessed" in resource && resource.alreadyProcessed,
+    );
+  }
+
   /** Resolves to the name of the map file that was written or removed. */
   async #store(
     resource: ResourceLike,
     workspace: storage.MapDir,
   ): Promise<MapFileName> {
-    if (this.#depletedFileHandler.isSupport(resource.name)) {
-      this.#depletedFileHandler.handle(
-        resource.name,
-        "remove" in resource,
-        "alreadyProcessed" in resource && resource.alreadyProcessed,
-      );
-    }
-
     if ("remove" in resource) {
       console.log("Remove", resource.name);
       await workspace.remove(resource.name);

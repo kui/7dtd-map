@@ -20,12 +20,25 @@ export class BundledMapHandler {
     this.#renderOptions().catch(printError);
     this.#doms.select.addEventListener("change", () => {
       if (this.#doms.select.value === "") return;
-      const mapName = this.#doms.select.value;
-      this.#listeners.dispatchNoAwait({
-        mapName,
-        mapDir: `maps/${mapName}`,
-      });
+      this.#load(this.#doms.select.value).catch(printError);
     });
+  }
+
+  async #load(mapName: string) {
+    try {
+      await this.#listeners.dispatch({ mapName, mapDir: `maps/${mapName}` });
+      // WHY: a choice refused during this load has cleared the select.
+      this.#doms.select.value = mapName;
+    } catch (e) {
+      this.clearSelection();
+      throw e;
+    }
+  }
+
+  /** Must be called when the select's map is no longer the loaded one. */
+  clearSelection() {
+    // WHY: the browser fires no change event when the selected map is chosen again.
+    this.#doms.select.value = "";
   }
 
   async #renderOptions() {
