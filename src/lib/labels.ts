@@ -1,4 +1,4 @@
-import { fetchJson } from "./utils.ts";
+import { fetchJson, printError } from "./utils.ts";
 
 export const LANGUAGES = [
   "english",
@@ -86,11 +86,14 @@ export class LabelHolder {
     if (!fallback) {
       throw new Error(`No fallback for ${this.#language}/${fileBaseName}`);
     }
-    const [labels, fallbackLabels] = await Promise.all([
+    const [labels, fallbackLabels] = await Promise.allSettled([
       this.#fetchLabelMap(this.#language, fileBaseName),
       fallback,
     ]);
-    return new Labels(labels, fallbackLabels);
+    if (labels.status === "rejected" && fallbackLabels.status === "rejected") {
+      throw labels.reason;
+    }
+    return new Labels(labelsOrEmpty(labels), labelsOrEmpty(fallbackLabels));
   }
 
   async #fetchLabelMap(
@@ -103,6 +106,14 @@ export class LabelHolder {
       ),
     );
   }
+}
+
+function labelsOrEmpty(
+  result: PromiseSettledResult<Map<string, string>>,
+): Map<string, string> {
+  if (result.status === "fulfilled") return result.value;
+  printError(result.reason);
+  return new Map();
 }
 
 export class Labels {

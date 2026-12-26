@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Page, test as baseTest } from "@playwright/test";
 import { test } from "./fixtures.ts";
 
 // WHY: only farm_19 and remnant_house_modern_04 have translated prefab labels, and neither has a block named in shapes.json.
@@ -217,4 +217,32 @@ test.describe("prefab page", () => {
     );
     await expect(page.locator("#label-lang")).toHaveValue("french");
   });
+
+  // WHY: the shared fixture rejects the console errors that a failed request causes.
+  baseTest(
+    "shows English labels for a label file that fails to load",
+    async ({ page }) => {
+      await page.route("**/labels/german/prefabs.json", (route) =>
+        route.fulfill({ status: 503 }),
+      );
+      await page.route("**/labels/french/blocks.json", (route) =>
+        route.fulfill({ status: 503 }),
+      );
+      await page.goto(PREFAB_PAGE);
+      const prefabLabel = page.locator(".prefab_label");
+      const label = blockLabel(page, "airConditioner");
+
+      await page.selectOption("#label-lang", "french");
+      await expect(prefabLabel).toHaveText("Ferme de la famille Soyer");
+      await expect(label).toHaveText("Air Conditioner");
+
+      await page.selectOption("#label-lang", "german");
+      await expect(prefabLabel).toHaveText("Soyer Family Farm");
+      await expect(label).toHaveText("Klimaanlage");
+
+      await page.selectOption("#label-lang", "french");
+      await expect(prefabLabel).toHaveText("Ferme de la famille Soyer");
+      await expect(label).toHaveText("Air Conditioner");
+    },
+  );
 });

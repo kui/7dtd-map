@@ -1,5 +1,5 @@
-import { Labels, resolveLanguage } from "../lib/labels.ts";
-import { describe, expect, it } from "vitest";
+import { LabelHolder, Labels, resolveLanguage } from "../lib/labels.ts";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 describe("resolveLanguage", () => {
   it("returns english for empty list", () => {
@@ -79,5 +79,60 @@ describe("Labels", () => {
     const primary = new Map<string, string>();
     const fallback = new Map<string, string>();
     expect(new Labels(primary, fallback).get("missing")).toBeUndefined();
+  });
+});
+
+describe("LabelHolder", () => {
+  let failing: Set<string>;
+  let consoleError: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    failing = new Set();
+    vi.stubGlobal("fetch", (url: string) => {
+      const file = url.replace("/labels/", "");
+      return Promise.resolve(
+        failing.has(file)
+          ? new Response(null, { status: 503 })
+          : Response.json({ key: file }),
+      );
+    });
+    consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it("uses the labels of the selected language", async () => {
+    const holder = new LabelHolder("/labels", ["de"]);
+    expect((await holder.get("blocks")).get("key")).toBe("german/blocks.json");
+    expect(consoleError).not.toHaveBeenCalled();
+  });
+
+  it("uses the English labels for only the file that fails to load, and logs the failure", async () => {
+    failing.add("german/blocks.json");
+    const holder = new LabelHolder("/labels", ["de"]);
+    expect((await holder.get("blocks")).get("key")).toBe("english/blocks.json");
+    expect((await holder.get("prefabs")).get("key")).toBe(
+      "german/prefabs.json",
+    );
+    expect(consoleError).toHaveBeenCalledExactlyOnceWith(
+      "%o",
+      expect.objectContaining({
+        message: expect.stringContaining("german/blocks.json") as string,
+      }),
+    );
+  });
+
+  it("uses the selected language when the English file fails to load", async () => {
+    failing.add("english/blocks.json");
+    const holder = new LabelHolder("/labels", ["de"]);
+    expect((await holder.get("blocks")).get("key")).toBe("german/blocks.json");
+  });
+
+  it("rejects when neither the selected nor the English file loads", async () => {
+    failing.add("english/blocks.json").add("german/blocks.json");
+    const holder = new LabelHolder("/labels", ["de"]);
+    await expect(holder.get("blocks")).rejects.toThrow("german/blocks.json");
   });
 });
