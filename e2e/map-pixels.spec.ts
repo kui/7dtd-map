@@ -307,7 +307,12 @@ test.describe("pixels of the 2D map", () => {
   }, testInfo) => {
     await openMap(page, testInfo, {
       layers: ["biomes"],
-      settings: { brightness: 50, "prefab-sign-size": 60 },
+      prefabsXml: PREFABS_XML,
+      settings: {
+        brightness: 50,
+        "prefab-footprint-alpha": 0,
+        "prefab-sign-size": 60,
+      },
     });
     const dimmed = mix(biomes, 0.5, BLACK);
     const [x, y] = [70, 160];
@@ -325,6 +330,14 @@ test.describe("pixels of the 2D map", () => {
 
     await page.locator("#map").click({ position: { x, y } });
     await expectPixels(page, [[cloth, RED], [pole, RED], ...background]);
+
+    await set(page, { "prefab-sign-alpha": 0.4 });
+    await expectPixels(page, [
+      [center(POI), mix(RED, 0.4, dimmed)],
+      [cloth, RED],
+      [pole, RED],
+      ...background,
+    ]);
 
     await page.locator("#reset-mark").click();
     await expectPixels(page, [[cloth, dimmed], [pole, dimmed], ...background]);

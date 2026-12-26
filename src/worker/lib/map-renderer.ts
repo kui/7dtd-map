@@ -175,6 +175,7 @@ export default class MapRenderer {
       this.#drawPrefabSigns(context, width, height, meshSizes);
     }
     if (this.markerCoords) {
+      context.globalAlpha = 1;
       this.#drawMark(context, width, height);
     }
     context.restore();
