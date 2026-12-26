@@ -41,6 +41,11 @@ where possible: prefer leaning on mise or Node over adding another one.
 - Runtime code under `src/` is the opposite: degrade gracefully. Tolerate
   missing JSON entries with nullish-coalescing defaults so a partial dataset
   still renders a usable page.
+- Failed requests for the site's own assets (label JSON, prefab data, images,
+  etc.) are not a case we design for at present. Keep the existing fallbacks,
+  but do not add notifications, retries, or consistency handling for them, and
+  do not report their absence in reviews or issues. This does not cover map
+  files the user imports, or a failed request that breaks later operations.
 
 ## Frozen Snapshots in `public/old/`
 
