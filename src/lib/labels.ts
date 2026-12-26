@@ -66,6 +66,10 @@ export class LabelHolder {
     return labels;
   }
 
+  get language(): Language {
+    return this.#language;
+  }
+
   set language(lang: Language) {
     if (lang === this.#language) return;
     console.log("LabelHolder set language: %s -> %s", this.#language, lang);

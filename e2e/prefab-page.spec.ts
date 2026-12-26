@@ -176,4 +176,23 @@ test.describe("prefab page", () => {
     await expect(prefabLabel).toHaveText("Ferme de la famille Soyer");
     await expect(label).toHaveText("Climatiseur");
   });
+
+  test("translates to a language already chosen in another tab", async ({
+    page,
+    context,
+  }) => {
+    await page.goto(PREFAB_PAGE);
+    const otherTab = await context.newPage();
+    await otherTab.goto(PREFAB_PAGE);
+    await otherTab.selectOption("#label-lang", "german");
+    await expect(otherTab.locator(".prefab_label")).toHaveText(
+      "Soyer-Familienfarm",
+    );
+
+    await page.selectOption("#label-lang", "german");
+    await expect(page.locator(".prefab_label")).toHaveText(
+      "Soyer-Familienfarm",
+    );
+    await expect(blockLabel(page, "airConditioner")).toHaveText("Klimaanlage");
+  });
 });

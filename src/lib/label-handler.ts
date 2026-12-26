@@ -33,7 +33,7 @@ export class LabelHandler {
     );
     this.#doms.language.addEventListener("change", () => {
       const lang = this.language;
-      if (lang === localStorage.getItem("language")) return;
+      if (lang === this.#holder.language) return;
       this.#commitLanguage(lang);
       this.#listener.dispatchNoAwait({ lang });
     });

@@ -178,4 +178,43 @@ describe("LabelHandler", () => {
     expect(storage.getItem("language")).toBe("german");
     expect(received).toContain("german");
   });
+
+  it("dispatches a language that another tab has already stored", async () => {
+    const sel = new FakeSelect();
+    const h = new LabelHandler(
+      { language: sel as unknown as HTMLSelectElement },
+      "/labels",
+      ["en"],
+    );
+    const received: string[] = [];
+    h.addListener((m) => {
+      received.push(m.lang);
+    });
+
+    storage.setItem("language", "german");
+    sel.value = "german";
+    sel.dispatchEvent(new Event("change"));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(received).toEqual(["german"]);
+  });
+
+  it("does not dispatch a change event that keeps the language of this page", async () => {
+    const sel = new FakeSelect();
+    const h = new LabelHandler(
+      { language: sel as unknown as HTMLSelectElement },
+      "/labels",
+      ["en"],
+    );
+    const received: string[] = [];
+    h.addListener((m) => {
+      received.push(m.lang);
+    });
+
+    storage.setItem("language", "german");
+    sel.dispatchEvent(new Event("change"));
+    await new Promise((r) => setTimeout(r, 0));
+
+    expect(received).toEqual([]);
+  });
 });
