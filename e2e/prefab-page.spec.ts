@@ -195,4 +195,26 @@ test.describe("prefab page", () => {
     );
     await expect(blockLabel(page, "airConditioner")).toHaveText("Klimaanlage");
   });
+
+  test("shows the language select and the labels in one language after going back", async ({
+    page,
+  }) => {
+    await page.goto(PREFAB_PAGE);
+    await page.selectOption("#label-lang", "german");
+    await page.goto(SHAPE_PAGE);
+    await page.selectOption("#label-lang", "french");
+
+    // WHY: the browser restores form values just before pageshow, so an earlier check would pass regardless.
+    await page.addInitScript(() => {
+      window.addEventListener("pageshow", () => {
+        document.documentElement.dataset["shown"] = "";
+      });
+    });
+    await page.goBack();
+    await expect(page.locator("html[data-shown]")).toBeAttached();
+    await expect(page.locator(".prefab_label")).toHaveText(
+      "Ferme de la famille Soyer",
+    );
+    await expect(page.locator("#label-lang")).toHaveValue("french");
+  });
 });

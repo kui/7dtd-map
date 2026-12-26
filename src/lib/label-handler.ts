@@ -24,6 +24,8 @@ export class LabelHandler {
     this.#doms = doms;
     this.#holder = new LabelHolder(labelsBaseUrl, navigatorLanguages);
     this.#buildSelectOptions();
+    // WHY: on Back, the browser restores the old select value after this constructor and fires no change event.
+    this.#doms.language.autocomplete = "off";
     const stored = localStorage.getItem("language");
     // WHY: resolve and apply the initial language synchronously so callers can pull it via labelHandler.language / holder right after construction. Subscribers via addListener() only receive subsequent user changes.
     this.#commitLanguage(
