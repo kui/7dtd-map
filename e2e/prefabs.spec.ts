@@ -26,6 +26,24 @@ test.describe("prefabs.html", () => {
       .toBeGreaterThan(0);
   });
 
+  test("applies a language and filter chosen while the data is loading", async ({
+    page,
+  }) => {
+    const gate = Promise.withResolvers<void>();
+    await page.route("**/prefab-block-counts.json", async (route) => {
+      await gate.promise;
+      await route.continue();
+    });
+    await page.goto("/prefabs.html");
+    await page.selectOption("#label-lang", "german");
+    await page.fill("#prefab-filter", "farm_19");
+    gate.resolve();
+
+    const rows = page.locator("#prefabs-list > li");
+    await expect(rows).toHaveCount(1, { timeout: 15_000 });
+    await expect(rows).toContainText(/Soyer-Familienfarm\s*\/\s*farm_19/);
+  });
+
   test("filter input updates the URL querystring", async ({ page }) => {
     await page.goto("/prefabs.html");
     await page.fill("#prefab-filter", "trader");
