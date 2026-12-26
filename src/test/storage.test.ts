@@ -1,45 +1,45 @@
 /* eslint-disable @typescript-eslint/no-non-null-assertion */
 import { MapDir } from "../lib/storage.ts";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-class FakeWritable {
-  parts: (ArrayBuffer | Blob)[] = [];
-  closed = false;
-  write(data: ArrayBuffer | Blob) {
-    this.parts.push(data);
-    return Promise.resolve();
-  }
-  close() {
-    this.closed = true;
-    return Promise.resolve();
-  }
-}
-
+/** Like OPFS, shows new content only after its writable is closed. */
 class FakeFileHandle {
   kind = "file" as const;
   name: string;
-  data: ArrayBuffer | null = null;
+  data = new Blob();
+  openWritables = 0;
   constructor(name: string) {
     this.name = name;
   }
   getFile(): Promise<File> {
-    return Promise.resolve(
-      new File([this.data ?? new ArrayBuffer(0)], this.name),
-    );
+    return Promise.resolve(new File([this.data], this.name));
   }
-  createWritable(): Promise<FakeWritable> {
-    const w = new FakeWritable();
-    // WHY: shadow write() so each call also updates this.data, letting getFile() round-trip the payload.
-    const origWrite = w.write.bind(w);
-    w.write = async (d: ArrayBuffer | Blob) => {
-      await origWrite(d);
-      if (d instanceof ArrayBuffer) {
-        this.data = d;
-      } else if (d instanceof Blob) {
-        this.data = await d.arrayBuffer();
+  createWritable(): Promise<FileSystemWritableFileStream> {
+    const parts: BlobPart[] = [];
+    this.openWritables++;
+    const stream = new WritableStream<BlobPart>({
+      write: (part) => {
+        parts.push(part);
+      },
+      close: () => {
+        this.data = new Blob(parts);
+        this.openWritables--;
+      },
+      abort: () => {
+        this.openWritables--;
+      },
+    });
+    const write = async (part: BlobPart) => {
+      const writer = stream.getWriter();
+      try {
+        await writer.write(part);
+      } finally {
+        writer.releaseLock();
       }
     };
-    return Promise.resolve(w);
+    return Promise.resolve(
+      Object.assign(stream, { write }) as FileSystemWritableFileStream,
+    );
   }
 }
 
@@ -69,9 +69,15 @@ class FakeDirHandle {
     }
   }
   removeEntry(name: string) {
-    if (!this.files.has(name)) {
+    const file = this.files.get(name);
+    if (!file) {
       return Promise.reject(
         new DOMException(`No file ${name}`, "NotFoundError"),
+      );
+    }
+    if (file.openWritables > 0) {
+      return Promise.reject(
+        new DOMException(`${name} is open`, "NoModificationAllowedError"),
       );
     }
     this.files.delete(name);
@@ -93,8 +99,10 @@ describe("MapDir", () => {
 
   it("returns null from get() while a put() has not written the file yet", async () => {
     const { dir } = buildMapDir();
-    await dir.createWritable("biomes.png");
-    expect(await dir.get("biomes.png")).toBeNull();
+    await dir.write("biomes.png", async (writable) => {
+      expect(await dir.get("biomes.png")).toBeNull();
+      await writable.close();
+    });
   });
 
   it("put() persists data that can be read back via get()", async () => {
@@ -135,14 +143,82 @@ describe("MapDir", () => {
     const { dir, fake } = buildMapDir();
     expect(dir.name).toBe(fake.name);
   });
+});
 
-  it("createWritable() returns the same stream object that the handle gave us", async () => {
+describe("MapDir: a write that fails", () => {
+  const failures: [
+    string,
+    (writable: FileSystemWritableFileStream) => Promise<void>,
+  ][] = [
+    ["before it touches the stream", () => Promise.reject(new Error("boom"))],
+    [
+      "after a part is written",
+      async (writable) => {
+        await writable.write("partial");
+        throw new Error("boom");
+      },
+    ],
+    [
+      "in a pipe that aborts the stream",
+      (writable) =>
+        new ReadableStream<Uint8Array>({
+          pull: (controller) => {
+            controller.error(new Error("boom"));
+          },
+        }).pipeTo(writable),
+    ],
+  ];
+
+  it.each(failures)("%s keeps the earlier file", async (_, fill) => {
+    const { dir } = buildMapDir();
+    await dir.put("biomes.png", new Blob(["old"]));
+
+    await expect(dir.write("biomes.png", fill)).rejects.toThrow("boom");
+
+    expect(await (await dir.get("biomes.png"))?.text()).toBe("old");
+  });
+
+  it.each(failures)("%s leaves no new file", async (_, fill) => {
+    const { dir } = buildMapDir();
+
+    await expect(dir.write("biomes.png", fill)).rejects.toThrow("boom");
+
+    expect(await dir.list()).toEqual(new Set());
+  });
+
+  it("removes an empty file that was there before", async () => {
     const { dir, fake } = buildMapDir();
-    const handle = await fake.getFileHandle("map_info.xml", { create: true });
-    const createSpy = vi.spyOn(handle, "createWritable");
-    const w = await dir.createWritable("map_info.xml");
-    expect(w).toBeDefined();
-    expect(createSpy.mock.calls.length).toBe(1);
+    await fake.getFileHandle("biomes.png", { create: true });
+
+    await expect(
+      dir.write("biomes.png", () => Promise.reject(new Error("boom"))),
+    ).rejects.toThrow("boom");
+
+    expect(await dir.list()).toEqual(new Set());
+  });
+
+  it("leaves no new file if the writable cannot be opened", async () => {
+    const { dir, fake } = buildMapDir();
+    const handle = await fake.getFileHandle("biomes.png", { create: true });
+    handle.createWritable = () => Promise.reject(new Error("no writable"));
+
+    await expect(dir.put("biomes.png", new Blob(["x"]))).rejects.toThrow(
+      "no writable",
+    );
+
+    expect(await dir.list()).toEqual(new Set());
+  });
+
+  it("reports the first error if the cleanup fails too", async () => {
+    const { dir, fake } = buildMapDir();
+    fake.removeEntry = () => Promise.reject(new Error("cannot remove"));
+
+    await expect(
+      dir.write("biomes.png", (writable) => {
+        writable.abort = () => Promise.reject(new Error("cannot abort"));
+        return Promise.reject(new Error("boom"));
+      }),
+    ).rejects.toThrow("boom");
   });
 });
 
@@ -183,6 +259,7 @@ describe("MapDir.put() resource handling", () => {
     const writable = {
       write: (data: Blob) => writer.write(data),
       close: () => writer.close(),
+      abort: () => writer.abort(),
     } as unknown as FileSystemWritableFileStream;
     const fileHandle = {
       createWritable: () => Promise.resolve(writable),
@@ -195,17 +272,6 @@ describe("MapDir.put() resource handling", () => {
     await expect(dir.put("biomes.png", new Blob(["x"]))).rejects.toThrow(
       "disk full",
     );
-  });
-
-  it("closes the writable after the write (Blob path)", async () => {
-    const { dir, fake } = buildMapDir();
-    const writable = new FakeWritable();
-    const handle = await fake.getFileHandle("biomes.png", { create: true });
-    handle.createWritable = () => Promise.resolve(writable);
-
-    await dir.put("biomes.png", new Blob(["x"]));
-
-    expect(writable.closed).toBe(true);
   });
 
   it("does not double-close on the ReadableStream path", async () => {

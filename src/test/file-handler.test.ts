@@ -39,6 +39,7 @@ class FakeDirHandle {
             return Promise.resolve();
           },
           close: () => Promise.resolve(),
+          abort: () => Promise.resolve(),
         }),
     });
   }
@@ -645,6 +646,74 @@ describe("FileHandler: splat files", () => {
 
     expect(bodyClasses).toEqual(new Set());
     expect(storedItems).toEqual(new Map());
+  });
+});
+
+describe("FileHandler: splat files that fail", () => {
+  const failLoad = async (app: ReturnType<typeof setup>, name: string) => {
+    app.processor.failing.add(name);
+    await expect(app.drop([fileEntry(name)])).rejects.toThrow(name);
+  };
+
+  it.each(["splat3", "splat4"])(
+    "does not warn if %s.png fails",
+    async (splat) => {
+      const app = setup();
+
+      await failLoad(app, `${splat}.png`);
+
+      expect(bodyClasses).toEqual(new Set());
+      expect(storedItems).toEqual(new Map());
+    },
+  );
+
+  it.each([
+    ["splat3", "splat3.png"],
+    ["splat3", "splat3_processed.png"],
+    ["splat4", "splat4.png"],
+    ["splat4", "splat4_processed.png"],
+  ])(
+    "keeps the warning of the stored %s.png if %s fails",
+    async (splat, name) => {
+      const app = setup();
+      await app.drop([fileEntry(`${splat}.png`)]);
+      const stored = new Map(storedItems);
+      expect(stored.size).toBe(1);
+
+      await failLoad(app, name);
+
+      expect(bodyClasses).toEqual(new Set([`use-${splat}-png`]));
+      expect(storedItems).toEqual(stored);
+    },
+  );
+
+  it("keeps the warning of a splat file that a bundled map cannot replace", async () => {
+    const app = setup();
+    await app.drop([fileEntry("splat3.png"), fileEntry("splat4.png")]);
+    vi.stubGlobal("fetch", (url: string) =>
+      Promise.resolve(
+        new Response(url, { status: url.endsWith("splat4.png") ? 500 : 200 }),
+      ),
+    );
+
+    await expect(app.selectBundledMap("Navezgane")).rejects.toThrow(
+      "splat4.png",
+    );
+
+    expect(bodyClasses).toEqual(new Set(["use-splat4-png"]));
+  });
+
+  it("keeps the warning of a splat file that cannot be removed", async () => {
+    const app = setup();
+    await app.drop([fileEntry("splat3.png"), fileEntry("splat4.png")]);
+    app.dir.failing.add("splat4.png");
+
+    app.clickClear();
+    await vi.waitFor(() => {
+      expect(errors).toHaveLength(1);
+    });
+
+    expect(bodyClasses).toEqual(new Set(["use-splat4-png"]));
   });
 });
 

@@ -1,10 +1,30 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { expect, type Page, test as base } from "@playwright/test";
+import { encode } from "fast-png";
 import { test } from "./fixtures.ts";
 
 const PREFABS_XML = `<prefabs>
   <decoration type="model" name="abandoned_house_01" position="0,0,0" rotation="0" />
 </prefabs>`;
+
+function png(size: number): Buffer {
+  const data = new Uint8Array(size * size * 4).fill(255);
+  return Buffer.from(encode({ width: size, height: size, data }));
+}
+
+/** The sizes of the files in the OPFS workspace. */
+function storedSizes(page: Page): Promise<Record<string, number>> {
+  return page.evaluate(async () => {
+    const root = await navigator.storage.getDirectory();
+    const workspace = await root.getDirectoryHandle("workspace");
+    const sizes: Record<string, number> = {};
+    for await (const [name, handle] of workspace.entries()) {
+      const file = await (handle as FileSystemFileHandle).getFile();
+      sizes[name] = file.size;
+    }
+    return sizes;
+  });
+}
 
 /** Sends drag events through the browser, as a drag from the desktop does. */
 async function startDrag(page: Page, files: string[]) {
@@ -178,6 +198,102 @@ base("shows that the browser storage is full", async ({ page, baseURL }) => {
   await expect(page.locator("#error-message")).toHaveText(
     /^Failed to load prefabs\.xml: .*quota/i,
   );
+  expect(await storedSizes(page)).toEqual({});
+});
+
+// WHY: `base` because the shared fixture fails a test on console errors, and a failed load logs one.
+base("a file that fails to load changes nothing", async ({ page }) => {
+  await page.goto("/index.html");
+  await page.locator("#files").evaluate((input: HTMLInputElement) => {
+    input.webkitdirectory = false;
+  });
+  const dialog = page.locator("#dialog");
+  const pick = (name: string, buffer: Buffer) =>
+    page.locator("#files").setInputFiles([{ name, mimeType: "", buffer }]);
+  const failToLoad = async (name: string) => {
+    await pick(name, Buffer.from("junk"));
+    await expect(page.locator("#error-message")).toHaveText(
+      `Failed to load ${name}: wrong PNG signature`,
+    );
+    await dialog.getByRole("button", { name: "Close" }).click();
+  };
+
+  await failToLoad("splat3.png");
+  expect(await storedSizes(page)).toEqual({});
+  await expect(page.locator("body")).not.toHaveClass(/\buse-splat3-png\b/);
+
+  await pick("splat3.png", png(16));
+  await expect(page.locator("body")).toHaveClass(/\buse-splat3-png\b/);
+  await expect(dialog).toBeHidden();
+  const stored = await storedSizes(page);
+  expect(Object.keys(stored)).toEqual(["splat3.png"]);
+  expect(stored["splat3.png"]).toBeGreaterThan(0);
+
+  await failToLoad("splat3_processed.png");
+  expect(await storedSizes(page)).toEqual(stored);
+  await page.reload();
+  await expect(page.locator("body")).toHaveClass(/\buse-splat3-png\b/);
+});
+
+base(
+  "loads a corrected file that is picked again",
+  async ({ page }, testInfo) => {
+    const file = testInfo.outputPath("biomes.png");
+    await writeFile(file, "junk");
+    await page.goto("/index.html");
+    // WHY: Chromium skips change only for the same files, not for the same folder.
+    await page.locator("#files").evaluate((input: HTMLInputElement) => {
+      input.webkitdirectory = false;
+    });
+    const cdp = await page.context().newCDPSession(page);
+    // WHY: setInputFiles() dispatches change by itself, even if the browser would not.
+    const pickFile = async () => {
+      const { root } = await cdp.send("DOM.getDocument");
+      const { nodeId } = await cdp.send("DOM.querySelector", {
+        nodeId: root.nodeId,
+        selector: "#files",
+      });
+      await cdp.send("DOM.setFileInputFiles", { nodeId, files: [file] });
+    };
+
+    await pickFile();
+    await expect(page.locator("#error-message")).toHaveText(
+      "Failed to load biomes.png: wrong PNG signature",
+    );
+    await page
+      .locator("#dialog")
+      .getByRole("button", { name: "Close" })
+      .click();
+    await writeFile(file, png(16));
+    await pickFile();
+
+    await expect
+      .poll(async () => (await storedSizes(page))["biomes.png"] ?? 0)
+      .toBeGreaterThan(0);
+    await expect(page.locator("#dialog")).toBeHidden();
+  },
+);
+
+base("loads a bundled map that is chosen again", async ({ page }) => {
+  let requests = 0;
+  await page.route("**/maps/Navezgane/map_info.xml", async (route) => {
+    requests++;
+    await route.fulfill({ status: 500 });
+  });
+  await page.goto("/index.html");
+  const select = page.locator("#bundled-map-select");
+  await expect(select.locator("option")).not.toHaveCount(1);
+  const dialog = page.locator("#dialog");
+
+  for (const expected of [1, 2]) {
+    // WHY: selectOption() dispatches change by itself, even if the browser would not.
+    await select.press("n");
+    await expect(page.locator("#error-message")).toBeVisible();
+    expect(requests).toBe(expected);
+    await expect(page.locator("#map-name")).toHaveValue("Navezgane");
+    await dialog.getByRole("button", { name: "Close" }).click();
+    await expect(dialog).toBeHidden();
+  }
 });
 
 // WHY: `base` because every ignored file logs a console warning.

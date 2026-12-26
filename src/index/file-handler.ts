@@ -253,6 +253,7 @@ export class FileHandler {
 
       try {
         processedNames.push(await this.#store(resource, workspace));
+        this.#updateSplatWarning(resource);
       } catch (e) {
         await announce().catch(printError);
         const action = "remove" in resource ? "remove" : "load";
@@ -264,19 +265,20 @@ export class FileHandler {
     await announce();
   }
 
+  #updateSplatWarning(resource: ResourceLike) {
+    if (!this.#depletedFileHandler.isSupport(resource.name)) return;
+    this.#depletedFileHandler.handle(
+      resource.name,
+      "remove" in resource,
+      "alreadyProcessed" in resource && resource.alreadyProcessed,
+    );
+  }
+
   /** Resolves to the name of the map file that was written or removed. */
   async #store(
     resource: ResourceLike,
     workspace: storage.MapDir,
   ): Promise<MapFileName> {
-    if (this.#depletedFileHandler.isSupport(resource.name)) {
-      this.#depletedFileHandler.handle(
-        resource.name,
-        "remove" in resource,
-        "alreadyProcessed" in resource && resource.alreadyProcessed,
-      );
-    }
-
     if ("remove" in resource) {
       console.log("Remove", resource.name);
       await workspace.remove(resource.name);
