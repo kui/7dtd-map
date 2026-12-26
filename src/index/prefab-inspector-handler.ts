@@ -42,6 +42,7 @@ export class PrefabInspectorHandler {
   #difficulties: Promise<PrefabDifficulties>;
   #addedVersions: Promise<PrefabAddedVersions>;
   #fetchPrefabIndex: () => Promise<string[]>;
+  #inspectToken = 0;
 
   constructor(
     doms: Doms,
@@ -62,6 +63,7 @@ export class PrefabInspectorHandler {
   }
 
   async inspect() {
+    const token = ++this.#inspectToken;
     const [prefabs, difficulties, addedVersions, rawPrefabIndex] =
       await Promise.all([
         loadPrefabsXml(),
@@ -69,6 +71,7 @@ export class PrefabInspectorHandler {
         this.#addedVersions,
         this.#fetchPrefabIndex(),
       ]);
+    if (token !== this.#inspectToken) return;
     const latestVersion = latestAddedVersion(addedVersions);
     const prefabNames = prefabs.flatMap(({ name }) =>
       isExcludedPrefabName(name) ? [] : [name],
@@ -118,6 +121,7 @@ export class PrefabInspectorHandler {
       totalCounts.defined.toString();
 
     const labels = await this.#labelHandler.holder.get("prefabs");
+    if (token !== this.#inspectToken) return;
     const missingPrefabNames = new Set(
       prefabIndex.filter((name) => !uniquePrefabNames.has(name)),
     );

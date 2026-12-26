@@ -104,3 +104,36 @@ test.describe("language switch on the map", () => {
     await expect(tooltip).toBeHidden();
   });
 });
+
+test.describe("language switch and the prefab inspector", () => {
+  test("keeps the labels of the latest opening", async ({ page }) => {
+    const releaseGerman = await holdLabels(page, "german");
+    await page.goto("/index.html");
+    await page.selectOption("#label-lang", "german");
+    await page.click("#prefab-inspector-show");
+    await expect(page.locator("#prefab-inspector-count")).toHaveText("0");
+    await page.click("#prefab-inspector-close");
+
+    await page.selectOption("#label-lang", "french");
+    await page.click("#prefab-inspector-show");
+    const row = page.locator(
+      '#prefab-inspector-missings a[href="prefabs/farm_19.html"]',
+    );
+    await expect(row).toHaveText("Ferme de la famille Soyer / farm_19", SLOW);
+    await releaseGerman();
+    await expect(row).toHaveText("Ferme de la famille Soyer / farm_19");
+  });
+
+  // WHY: the inspector does not follow language changes while open, which is only fine as long as none can happen.
+  test("the language select is out of reach while the inspector is open", async ({
+    page,
+  }) => {
+    await page.goto("/index.html");
+    const select = page.locator("#label-lang");
+    await select.focus();
+    await expect(select).toBeFocused();
+    await page.click("#prefab-inspector-show");
+    await select.focus();
+    await expect(select).not.toBeFocused();
+  });
+});
