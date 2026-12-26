@@ -95,6 +95,8 @@ export class FileHandler {
     doms.files.addEventListener("change", () => {
       if (!doms.files.files) return;
       const files = Array.from(doms.files.files);
+      // WHY: the browser fires no change event when the same files are picked again.
+      doms.files.value = "";
       // WHY: webkitdirectory selections expose the chosen directory via the first file's webkitRelativePath ("<dir>/<file>"). Use it so the Map Name row gets the same immediate feedback as drag-and-drop.
       const dir = files[0]?.webkitRelativePath.split("/")[0];
       this.#runExclusively(async () => {

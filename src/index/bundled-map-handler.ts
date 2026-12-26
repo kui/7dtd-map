@@ -21,6 +21,8 @@ export class BundledMapHandler {
     this.#doms.select.addEventListener("change", () => {
       if (this.#doms.select.value === "") return;
       const mapName = this.#doms.select.value;
+      // WHY: the browser fires no change event when the same map is chosen again.
+      this.#doms.select.value = "";
       this.#listeners.dispatchNoAwait({
         mapName,
         mapDir: `maps/${mapName}`,
