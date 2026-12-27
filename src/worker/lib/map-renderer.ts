@@ -166,11 +166,12 @@ export default class MapRenderer {
     }
 
     const [meshSizes, districtColors, densityScores] = await tables;
+    // WHY: the signs and markers must match the composite even if the scale changes while it is drawn.
+    const { scale } = this;
     const base = await this.#composeBase(
-      Math.max(1, Math.round(width * this.scale)),
-      Math.max(1, Math.round(height * this.scale)),
       width,
       height,
+      scale,
       meshSizes,
       densityScores,
       districtColors,
@@ -186,18 +187,18 @@ export default class MapRenderer {
 
     // WHY: sign and marker overlays sit on top of the cached composite and are redrawn every paint so filter and flag interactions stay responsive.
     context.save();
-    context.scale(this.scale, this.scale);
+    context.scale(scale, scale);
     if (this.prefabSignAlpha > 0) {
       context.globalAlpha = this.prefabSignAlpha;
-      this.#drawPrefabSigns(context, width, height, meshSizes);
+      this.#drawPrefabSigns(context, width, height, scale, meshSizes);
     }
     if (this.spawnPointAlpha > 0) {
       context.globalAlpha = this.spawnPointAlpha;
-      this.#drawSpawnPoints(context, width, height);
+      this.#drawSpawnPoints(context, width, height, scale);
     }
     if (this.markerCoords) {
       context.globalAlpha = 1;
-      this.#drawMark(context, width, height);
+      this.#drawMark(context, width, height, scale);
     }
     context.restore();
   }
@@ -215,6 +216,8 @@ export default class MapRenderer {
     context: OffscreenCanvasRenderingContext2D,
     width: number,
     height: number,
+    scale: number,
+    allPrefabs: Prefab[],
     meshSizes: PrefabMeshSizes,
     densityScores: PrefabDensityScores,
     districtColors: DistrictColors,
@@ -225,15 +228,15 @@ export default class MapRenderer {
     const stroke = 8;
     const half = stroke / 2;
 
-    const tileIndex = this.#getTileIndex();
+    const tileIndex = this.#getTileIndex(allPrefabs);
 
     // WHY: batch fill and stroke rects by colour into Path2D objects so each unique colour costs only one fill and one stroke draw call. A Chrome trace showed CrGpuMain tasks of 300 to 865 ms during footprint redraws with per-prefab calls, stalling the compositor.
     const fillPaths = new Map<string, Path2D>();
     const strokePaths = new Map<string, Path2D>();
     const outlinePath = new Path2D();
-    const outlineWidth = footprintOutlineWidth(this.scale);
+    const outlineWidth = footprintOutlineWidth(scale);
 
-    for (const prefab of this.allPrefabs) {
+    for (const prefab of allPrefabs) {
       if (
         prefab.name.includes("rwg_tile") ||
         prefab.name.includes("part_driveway")
@@ -304,12 +307,12 @@ export default class MapRenderer {
   }
 
   /** Cached wrapper over `buildTileIndex`. Rebuilds only when `allPrefabs` changes. */
-  #getTileIndex(): TileIndex {
-    if (this.#tileIndex && this.#tileIndex.source === this.allPrefabs) {
+  #getTileIndex(allPrefabs: Prefab[]): TileIndex {
+    if (this.#tileIndex && this.#tileIndex.source === allPrefabs) {
       return this.#tileIndex.index;
     }
-    const index = buildTileIndex(this.allPrefabs);
-    this.#tileIndex = { source: this.allPrefabs, index };
+    const index = buildTileIndex(allPrefabs);
+    this.#tileIndex = { source: allPrefabs, index };
     return index;
   }
 
@@ -321,23 +324,34 @@ export default class MapRenderer {
    * sign/marker-only updates avoid re-decoding/compositing.
    */
   async #composeBase(
-    width: number,
-    height: number,
     nativeWidth: number,
     nativeHeight: number,
+    scale: number,
     meshSizes: PrefabMeshSizes,
     densityScores: PrefabDensityScores,
     districtColors: DistrictColors,
   ): Promise<OffscreenCanvas> {
+    const width = Math.max(1, Math.round(nativeWidth * scale));
+    const height = Math.max(1, Math.round(nativeHeight * scale));
+    // INVARIANT: these can change during the decodes below, so the key and the drawing must both use the values read here.
+    const {
+      brightness,
+      biomesAlpha,
+      splat3Alpha,
+      splat4Alpha,
+      radAlpha,
+      prefabFootprintAlpha,
+      allPrefabs,
+    } = this;
     const key = [
       width,
       height,
-      this.brightness,
-      this.biomesAlpha,
-      this.splat3Alpha,
-      this.splat4Alpha,
-      this.radAlpha,
-      this.prefabFootprintAlpha,
+      brightness,
+      biomesAlpha,
+      splat3Alpha,
+      splat4Alpha,
+      radAlpha,
+      prefabFootprintAlpha,
       this.#generation,
     ].join(":");
     // WHY: the static lookup tables are pinned for the lifetime of the worker, so their reference identity is enough. allPrefabs is replaced on every prefabs.xml load and is the only input that escapes the key string.
@@ -346,7 +360,7 @@ export default class MapRenderer {
       this.#compositeKey === key &&
       this.#composite.width === width &&
       this.#composite.height === height &&
-      this.#compositeAllPrefabs === this.allPrefabs
+      this.#compositeAllPrefabs === allPrefabs
     ) {
       return this.#composite;
     }
@@ -364,36 +378,38 @@ export default class MapRenderer {
 
     try {
       context.clearRect(0, 0, width, height);
-      context.filter = `brightness(${this.brightness})`;
+      context.filter = `brightness(${brightness})`;
 
-      if (biomes && this.biomesAlpha !== 0) {
-        context.globalAlpha = this.biomesAlpha;
+      if (biomes && biomesAlpha !== 0) {
+        context.globalAlpha = biomesAlpha;
         context.drawImage(biomes, 0, 0);
       }
-      if (splat3 && this.splat3Alpha !== 0) {
-        context.globalAlpha = this.splat3Alpha;
+      if (splat3 && splat3Alpha !== 0) {
+        context.globalAlpha = splat3Alpha;
         context.drawImage(splat3, 0, 0);
       }
-      if (splat4 && this.splat4Alpha !== 0) {
-        context.globalAlpha = this.splat4Alpha;
+      if (splat4 && splat4Alpha !== 0) {
+        context.globalAlpha = splat4Alpha;
         context.drawImage(splat4, 0, 0);
       }
-      if (rad && this.radAlpha !== 0) {
+      if (rad && radAlpha !== 0) {
         // WHY: radiation is drawn at full brightness so its tint stays readable on dimmed maps.
         context.filter = "none";
-        context.globalAlpha = this.radAlpha;
+        context.globalAlpha = radAlpha;
         context.drawImage(rad, 0, 0);
       }
       // WHY: footprints go inside the cached composite so the brightness filter applies the same way it does to the biomes and splat layers, and so sign-only re-renders skip recomputing them.
-      if (this.prefabFootprintAlpha > 0) {
+      if (prefabFootprintAlpha > 0) {
         context.save();
-        context.filter = `brightness(${this.brightness})`;
-        context.scale(this.scale, this.scale);
-        context.globalAlpha = this.prefabFootprintAlpha;
+        context.filter = `brightness(${brightness})`;
+        context.scale(scale, scale);
+        context.globalAlpha = prefabFootprintAlpha;
         this.#drawPrefabFootprints(
           context,
           nativeWidth,
           nativeHeight,
+          scale,
+          allPrefabs,
           meshSizes,
           densityScores,
           districtColors,
@@ -407,7 +423,7 @@ export default class MapRenderer {
 
     this.#composite = canvas;
     this.#compositeKey = key;
-    this.#compositeAllPrefabs = this.allPrefabs;
+    this.#compositeAllPrefabs = allPrefabs;
     // WHY: copy only on recompose to keep the mirror current because cache hits mean the composite content is unchanged.
     if (this.compositeCanvas) {
       this.compositeCanvas.width = width;
@@ -421,10 +437,10 @@ export default class MapRenderer {
     context: OffscreenCanvasRenderingContext2D,
     width: number,
     height: number,
+    scale: number,
     meshSizes: PrefabMeshSizes,
   ) {
     const signSize = this.prefabSignSize;
-    const scale = this.scale;
 
     const pixelSize = Math.max(1, Math.round(signSize));
     const sprite = buildGlyphSprite(this.#signPath2D, pixelSize);
@@ -468,6 +484,7 @@ export default class MapRenderer {
     context: OffscreenCanvasRenderingContext2D,
     width: number,
     height: number,
+    scale: number,
   ) {
     const pixelSize = Math.max(1, Math.round(this.prefabSignSize));
     const sprite = buildLayeredGlyphSprite(
@@ -480,8 +497,8 @@ export default class MapRenderer {
     for (const { x, z } of this.spawnPoints) {
       context.drawImage(
         sprite,
-        Math.round((width / 2 + x) * this.scale - sprite.width / 2),
-        Math.round((height / 2 - z) * this.scale - sprite.height / 2),
+        Math.round((width / 2 + x) * scale - sprite.width / 2),
+        Math.round((height / 2 - z) * scale - sprite.height / 2),
       );
     }
     context.restore();
@@ -491,6 +508,7 @@ export default class MapRenderer {
     context: OffscreenCanvasRenderingContext2D,
     width: number,
     height: number,
+    scale: number,
   ) {
     if (!this.markerCoords) return;
 
@@ -513,8 +531,8 @@ export default class MapRenderer {
     context.resetTransform();
     context.drawImage(
       sprite,
-      Math.round(x * this.scale + charOffsetX - spriteCX),
-      Math.round(z * this.scale + charOffsetY - spriteCY),
+      Math.round(x * scale + charOffsetX - spriteCX),
+      Math.round(z * scale + charOffsetY - spriteCY),
     );
     context.restore();
   }

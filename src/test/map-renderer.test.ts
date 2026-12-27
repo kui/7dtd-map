@@ -28,26 +28,63 @@ class FakeContext {
   fillStyle = "";
   strokeStyle = "";
   lineWidth = 1;
+  filter = "none";
+  globalAlpha = 1;
+  #scale = [1, 1];
+  #saved: { filter: string; globalAlpha: number; scale: number[] }[] = [];
   /** The bitmaps that are visible on the canvas. */
   images: unknown[] = [];
+  /** The bitmaps and rects on the canvas, with the settings that drew them. */
+  painted: object[] = [];
+  /** Where other canvases were stamped on this one. */
+  stamps: [x: number, y: number][] = [];
+  #paint(what: object) {
+    const { filter, globalAlpha } = this;
+    this.painted.push({ ...what, filter, globalAlpha, scale: this.#scale });
+  }
   fill({ rects }: FakePath2D) {
     const { fillStyle: color, lineWidth } = this;
     draws.push({ op: "fill", color, lineWidth, rects });
+    this.#paint({ op: "fill", color, rects });
   }
   stroke({ rects }: FakePath2D) {
     const { strokeStyle: color, lineWidth } = this;
     draws.push({ op: "stroke", color, lineWidth, rects });
+    this.#paint({ op: "stroke", color, lineWidth, rects });
   }
-  save() {}
-  restore() {}
-  scale() {}
+  save() {
+    const { filter, globalAlpha } = this;
+    this.#saved.push({ filter, globalAlpha, scale: this.#scale });
+  }
+  restore() {
+    const { scale, ...state } = this.#saved.pop() ?? { scale: [1, 1] };
+    this.#scale = scale;
+    Object.assign(this, state);
+  }
+  scale(x: number, y: number) {
+    const [sx = 1, sy = 1] = this.#scale;
+    this.#scale = [sx * x, sy * y];
+  }
+  translate() {}
+  resetTransform() {
+    this.#scale = [1, 1];
+  }
   clearRect() {}
-  drawImage(image: unknown) {
+  drawImage(image: unknown, x: number, y: number) {
     if (image instanceof FakeOffscreenCanvas) {
-      this.images.push(...image.getContext().images);
+      const { images, painted } = image.getContext();
+      this.images.push(...images);
+      this.painted.push(...painted);
+      this.stamps.push([x, y]);
     } else {
       this.images.push(image);
+      this.#paint({ op: "image" });
     }
+  }
+  clear() {
+    this.images = [];
+    this.painted = [];
+    this.stamps = [];
   }
 }
 
@@ -65,7 +102,7 @@ class FakeOffscreenCanvas {
   /** Like a real canvas, loses its content even if the size stays the same. */
   set width(value: number) {
     this.#width = value;
-    this.#context.images = [];
+    this.#context.clear();
   }
   getContext() {
     return this.#context;
@@ -288,3 +325,81 @@ test("draws the earlier composite after a draw that failed to decode", async () 
 
   expect(canvas.getContext().images).toEqual(drawn);
 });
+
+/** A renderer that draws every kind of layer and overlay. */
+function fullRenderer(change: Partial<MapRenderer> = {}) {
+  const marker: GlyphMarker = { d: "", anchor: { x: 0, y: 0 } };
+  const canvas = new FakeOffscreenCanvas(300, 150);
+  const renderer = new MapRenderer(
+    canvas as unknown as OffscreenCanvas,
+    marker,
+    marker,
+    { layers: [] },
+    () => Promise.resolve({ cabin: [20, 30, 10, 0] }),
+    () => Promise.resolve({ cabin: 1 }),
+    () => Promise.resolve({ commercial: "#0a80ff" }),
+  );
+  Object.assign(renderer, {
+    scale: 1,
+    biomesAlpha: 0.9,
+    splat3Alpha: 0.8,
+    splat4Alpha: 0.7,
+    radAlpha: 0.6,
+    prefabFootprintAlpha: 0.5,
+    spawnPointAlpha: 1,
+    allPrefabs: [
+      prefab("rwg_tile_commercial_01", 0, 0),
+      prefab("cabin", 10, 10),
+      prefab("cabin", -400, -400),
+    ],
+    filteredPrefabs: [prefab("cabin", 10, 10)],
+    spawnPoints: [{ x: 100, z: 100 }],
+    markerCoords: { x: 200, z: 200 },
+    ...change,
+  });
+  const draw = async () => {
+    await renderer.update();
+    const { painted, stamps } = canvas.getContext();
+    return { width: canvas.width, height: canvas.height, painted, stamps };
+  };
+  return { renderer, draw };
+}
+
+test.each<Partial<MapRenderer>>([
+  { brightness: "50%" },
+  { scale: 0.1 },
+  { biomesAlpha: 0 },
+  { splat3Alpha: 0 },
+  { splat4Alpha: 0 },
+  { radAlpha: 0 },
+  { prefabFootprintAlpha: 0 },
+  { allPrefabs: [prefab("cabin", 10, 10)] },
+])(
+  "draws %o, set during a draw, only from the next draw on",
+  async (change) => {
+    const before = await fullRenderer().draw();
+    const after = await fullRenderer(change).draw();
+    expect(after).not.toEqual(before);
+
+    const { renderer, draw } = fullRenderer();
+    const original = Object.fromEntries(
+      Object.keys(change).map((k) => [k, renderer[k as keyof MapRenderer]]),
+    );
+    const changeDuringDecode = () => {
+      decode = () => {
+        Object.assign(renderer, change);
+        return Promise.resolve({ close: () => {} });
+      };
+      renderer.invalidate = ["biomes.png"];
+    };
+
+    changeDuringDecode();
+    expect(await draw()).toEqual(before);
+    Object.assign(renderer, original);
+    expect(await draw()).toEqual(before);
+
+    changeDuringDecode();
+    expect(await draw()).toEqual(before);
+    expect(await draw()).toEqual(after);
+  },
+);
