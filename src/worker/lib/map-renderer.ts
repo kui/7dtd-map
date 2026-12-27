@@ -143,25 +143,18 @@ export default class MapRenderer {
     // WHY: a slow request must not hold up a load, and a failed one must not keep a removed map on the canvas.
     await Promise.allSettled([tables]);
 
-    const drawn = await storage.withWorkspaceLock("shared", async () => {
-      const sizes = await Promise.all(
-        mapFiles.MAP_IMAGE_FILE_NAMES.map((f) => this.#nativeSize(f)),
-      );
-      const { width, height } = mapSize(...sizes);
-      if (width === 0 || height === 0) return null;
-      const [meshSizes, districtColors, densityScores] = await tables;
-      const base = await this.#composeBase(
-        Math.max(1, Math.round(width * this.scale)),
-        Math.max(1, Math.round(height * this.scale)),
-        width,
-        height,
-        meshSizes,
-        densityScores,
-        districtColors,
-      );
-      return { base, width, height, meshSizes };
-    });
-    if (!drawn) {
+    await storage.withWorkspaceLock("shared", () => this.#draw(tables));
+  }
+
+  /** Needs the workspace lock, so that the sizes and the pixels are of one map. */
+  async #draw(
+    tables: Promise<[PrefabMeshSizes, DistrictColors, PrefabDensityScores]>,
+  ): Promise<void> {
+    const sizes = await Promise.all(
+      mapFiles.MAP_IMAGE_FILE_NAMES.map((f) => this.#nativeSize(f)),
+    );
+    const { width, height } = mapSize(...sizes);
+    if (width === 0 || height === 0) {
       this.canvas.width = 1;
       this.canvas.height = 1;
       // WHY: this path skips #composeBase, so the mirror must be cleared here or the previous map would linger in the terrain viewer.
@@ -172,7 +165,16 @@ export default class MapRenderer {
       return;
     }
 
-    const { base, width, height, meshSizes } = drawn;
+    const [meshSizes, districtColors, densityScores] = await tables;
+    const base = await this.#composeBase(
+      Math.max(1, Math.round(width * this.scale)),
+      Math.max(1, Math.round(height * this.scale)),
+      width,
+      height,
+      meshSizes,
+      densityScores,
+      districtColors,
+    );
     const context = this.canvas.getContext("2d");
     if (!context) throw new Error("Failed to get 2d context");
 
