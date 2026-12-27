@@ -300,6 +300,8 @@ test.describe("pixels of the 2D map", () => {
     const background = unsigned.map((p): [Point, Rgb] => [p, dimmed]);
     await expectPixels(page, [
       ...signs.map((p): [Point, Rgb] => [p, RED]),
+      [[x - 2, y + 8], WHITE],
+      [[x - 2, y + 11], BLACK],
       ...background,
     ]);
 
@@ -408,7 +410,7 @@ test.describe("pixels of the 2D map", () => {
     await expectPixels(page, noChick(SPAWN_POINT));
   });
 
-  test("hides spawn points when the display settings are reset", async ({
+  test("sets the spawn point alpha to 0 when the display settings are reset", async ({
     page,
   }) => {
     await page.goto("/index.html");
