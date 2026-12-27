@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import { encode } from "fast-png";
@@ -39,6 +39,8 @@ const TILE_COLOR: Rgb = [255, 128, 0];
 const WHITE: Rgb = [255, 255, 255];
 const BLACK: Rgb = [0, 0, 0];
 const RED: Rgb = [255, 0, 0];
+const CHICK_YELLOW: Rgb = [255, 210, 31];
+const BEAK_ORANGE: Rgb = [242, 106, 0];
 
 // WHY: made-up prefabs, so that the pixels do not move when a game update resizes a real one.
 const STATIC_TABLES = {
@@ -71,6 +73,14 @@ const TILE_ONLY: Point = [310, 180];
 const DRIVEWAY: Point = [120, 160];
 const UNKNOWN_SIZE_POI: Point = [260, 45];
 
+const SPAWN_POINTS_XML = `<spawnpoints>
+  <spawnpoint position="-200,40.5,-100" rotation="0,51,0" />
+  <spawnpoint position="-240,40.5,120" rotation="0,51,0" />
+</spawnpoints>`;
+
+/** Canvas pixel of the first spawn point above. The second is on `POI`. */
+const SPAWN_POINT: Point = [60, 170];
+
 function flatLayer(name: LayerName, firstBand: number): Uint8Array {
   const data = new Uint8Array(MAP_WIDTH * MAP_HEIGHT * 4);
   for (let i = 0; i < data.length; i += 4) {
@@ -83,13 +93,14 @@ function flatLayer(name: LayerName, firstBand: number): Uint8Array {
 interface MapOptions {
   layers?: LayerName[];
   prefabsXml?: string;
+  spawnPointsXml?: string;
   settings?: Record<string, number>;
 }
 
 async function openMap(
   page: Page,
   testInfo: TestInfo,
-  { layers = LAYERS, prefabsXml, settings = {} }: MapOptions,
+  { layers = LAYERS, prefabsXml, spawnPointsXml, settings = {} }: MapOptions,
 ) {
   for (const [name, json] of Object.entries(STATIC_TABLES)) {
     await page.route(`**/${name}`, (route) => route.fulfill({ json }));
@@ -108,6 +119,9 @@ async function openMap(
     );
   }
   if (prefabsXml) await writeFile(join(dir, "prefabs.xml"), prefabsXml);
+  if (spawnPointsXml) {
+    await writeFile(join(dir, "spawnpoints.xml"), spawnPointsXml);
+  }
 
   await page.goto("/index.html");
   await page.locator("summary", { hasText: "Layers" }).click();
@@ -286,6 +300,8 @@ test.describe("pixels of the 2D map", () => {
     const background = unsigned.map((p): [Point, Rgb] => [p, dimmed]);
     await expectPixels(page, [
       ...signs.map((p): [Point, Rgb] => [p, RED]),
+      [[x - 2, y + 8], WHITE],
+      [[x - 2, y + 11], BLACK],
       ...background,
     ]);
 
@@ -300,6 +316,108 @@ test.describe("pixels of the 2D map", () => {
       page,
       [...signs, ...unsigned].map((p) => [p, dimmed]),
     );
+  });
+
+  /** One pixel in each part of a chick drawn 40 pixels large on `[x, y]`. */
+  const chickPixels = ([x, y]: Point): [Point, Rgb][] => [
+    [[x, y - 15], CHICK_YELLOW],
+    [[x, y - 7], BEAK_ORANGE],
+    [[x + 6, y - 10], BLACK],
+    [[x - 7, y - 10], BLACK],
+    [[x, y + 10], WHITE],
+    [[x, y + 20], BLACK],
+  ];
+  /** Just outside of that chick, on a map that shows only its biomes layer. */
+  const aroundChick = ([x, y]: Point): [Point, Rgb][] => [
+    [[x + 26, y], biomes],
+    [[x - 27, y], biomes],
+    [[x, y + 24], biomes],
+    [[x, y - 25], biomes],
+  ];
+  const noChick = (point: Point): [Point, Rgb][] =>
+    chickPixels(point).map(([p]) => [p, biomes]);
+
+  test("draws spawn points above the signs, in one size at every scale", async ({
+    page,
+  }, testInfo) => {
+    await openMap(page, testInfo, {
+      layers: ["biomes"],
+      prefabsXml: PREFABS_XML,
+      spawnPointsXml: SPAWN_POINTS_XML,
+      settings: { "prefab-footprint-alpha": 0, "prefab-sign-size": 40 },
+    });
+    await expectPixels(page, [...noChick(SPAWN_POINT), [center(POI), RED]]);
+
+    await set(page, { "spawn-point-alpha": 1 });
+    await expectPixels(page, [
+      ...chickPixels(SPAWN_POINT),
+      ...aroundChick(SPAWN_POINT),
+      ...chickPixels(center(POI)),
+    ]);
+
+    await set(page, { "spawn-point-alpha": 0.4 });
+    await expectPixels(
+      page,
+      chickPixels(SPAWN_POINT).map(([p, color]) => [
+        p,
+        mix(color, 0.4, biomes),
+      ]),
+    );
+
+    await set(page, { "spawn-point-alpha": 1, scale: 1 });
+    const [x, y] = SPAWN_POINT;
+    await expectPixels(page, [
+      ...chickPixels([x * 2, y * 2]),
+      ...aroundChick([x * 2, y * 2]),
+    ]);
+  });
+
+  test("sizes spawn points with the sign size", async ({ page }, testInfo) => {
+    await openMap(page, testInfo, {
+      layers: ["biomes"],
+      spawnPointsXml: SPAWN_POINTS_XML,
+      settings: { "spawn-point-alpha": 1, "prefab-sign-size": 20 },
+    });
+    const [x, y] = SPAWN_POINT;
+    await expectPixels(page, [
+      [[x, y + 5], WHITE],
+      [[x, y + 13], biomes],
+    ]);
+  });
+
+  test("keeps spawn points over a reload until the map is unloaded", async ({
+    page,
+  }, testInfo) => {
+    await openMap(page, testInfo, {
+      layers: ["biomes"],
+      spawnPointsXml: SPAWN_POINTS_XML,
+      settings: { "spawn-point-alpha": 1, "prefab-sign-size": 40 },
+    });
+    await expectPixels(page, chickPixels(SPAWN_POINT));
+
+    await page.reload();
+    const map = page.locator("#map");
+    await expect(map).toHaveJSProperty("width", CANVAS_WIDTH, SLOW);
+    await expectPixels(page, chickPixels(SPAWN_POINT));
+
+    await page.locator("#clear-map").click();
+    await expect(map).toHaveJSProperty("width", 1, SLOW);
+    const dir = testInfo.outputPath("small-map");
+    await rm(join(dir, "spawnpoints.xml"));
+    await page.locator("#files").setInputFiles(dir);
+    await expect(map).toHaveJSProperty("width", CANVAS_WIDTH, SLOW);
+    await expect(page.locator("#dialog")).toBeHidden(SLOW);
+    await expectPixels(page, noChick(SPAWN_POINT));
+  });
+
+  test("sets the spawn point alpha to 0 when the display settings are reset", async ({
+    page,
+  }) => {
+    await page.goto("/index.html");
+    await page.locator("summary", { hasText: "Layers" }).click();
+    await set(page, { "spawn-point-alpha": 1 });
+    await page.locator("#reset-remembered").click();
+    await expect(page.locator("#spawn-point-alpha")).toHaveValue("0");
   });
 
   test("plants the flag with the foot of its pole on the clicked point", async ({

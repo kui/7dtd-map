@@ -91,6 +91,7 @@ test("outlines all white footprints in one stroke beneath every fill", async () 
     new OffscreenCanvas(1, 1),
     marker,
     marker,
+    { layers: [] },
     () =>
       Promise.resolve({ cabin: [20, 30, 10, 0], trader_joe: [40, 40, 10, 0] }),
     () => Promise.resolve({ cabin: 1, trader_joe: 1 }),
@@ -133,6 +134,7 @@ test("fills a footprint with its district colour at half opacity", async () => {
     new OffscreenCanvas(1, 1),
     marker,
     marker,
+    { layers: [] },
     () => Promise.resolve({ cabin: [20, 30, 10, 0] }),
     () => Promise.resolve({ cabin: 1 }),
     () => Promise.resolve({ commercial: "#0a80ff" }),

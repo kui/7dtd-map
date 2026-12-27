@@ -46,6 +46,19 @@ export interface GlyphMarker {
   anchor: { x: number; y: number };
 }
 
+/** Written by `tools/generate-glyph-markers.ts`. Layers are painted in order, centred on the target. */
+export interface LayeredGlyphMarker {
+  layers: GlyphLayer[];
+}
+
+export interface GlyphLayer {
+  d: string;
+  /** Used for both the fill and the stroke. */
+  color: string;
+  /** Zero for no stroke. */
+  strokeWidth: number;
+}
+
 export interface HighlightedPrefab extends Prefab {
   /**
    * Looked up from `prefab-difficulties.json` inside the filter worker.
@@ -104,6 +117,12 @@ export interface ThreePlaneSize {
 }
 
 export type Direction = "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
+
+/** A player start position from `spawnpoints.xml`. */
+export interface SpawnPoint {
+  x: number;
+  z: number;
+}
 
 export type GameCoords =
   | {

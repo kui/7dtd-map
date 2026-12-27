@@ -43,6 +43,8 @@ async function openPageWithTinyMaps(
       await route.fulfill({ status: await respond(mapName), body });
     } else if (file === "prefabs.xml") {
       await route.fulfill({ body: PREFABS_XML });
+    } else if (file === "spawnpoints.xml") {
+      await route.fulfill({ body: "<spawnpoints></spawnpoints>" });
     } else if (file === "dtm_block.raw.gz") {
       await route.fulfill({ body: gzipSync(Buffer.alloc(16 * 16)) });
     } else {

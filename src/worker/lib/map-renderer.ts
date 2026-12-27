@@ -3,16 +3,21 @@ import type {
   GameCoords,
   GameMapSize,
   GlyphMarker,
+  LayeredGlyphMarker,
   Prefab,
   PrefabDensityScores,
   PrefabMeshSizes,
+  SpawnPoint,
 } from "../../types/7dtdmap.ts";
 import { throttledInvoker } from "../../lib/throttled-invoker.ts";
 import { gameMapSize } from "../../lib/utils.ts";
 import { CacheHolder } from "../../lib/cache-holder.ts";
 import * as storage from "../../lib/storage.ts";
 import * as mapFiles from "../../../lib/map-files.ts";
-import { buildGlyphSprite } from "../../lib/glyph-sprite.ts";
+import {
+  buildGlyphSprite,
+  buildLayeredGlyphSprite,
+} from "../../lib/glyph-sprite.ts";
 import {
   GLYPH_MARKER_FONT_SIZE,
   GLYPH_MARKER_VIEWPORT,
@@ -56,6 +61,8 @@ export default class MapRenderer {
   splat3Alpha = 1;
   splat4Alpha = 1;
   radAlpha = 1;
+  spawnPoints: SpawnPoint[] = [];
+  spawnPointAlpha = 0;
 
   canvas: OffscreenCanvas;
   /**
@@ -67,6 +74,7 @@ export default class MapRenderer {
   #signAnchor: GlyphMarker["anchor"];
   #markPath2D: Path2D;
   #markAnchor: GlyphMarker["anchor"];
+  #spawnPointMarker: LayeredGlyphMarker;
 
   #nativeSizes = new Map<
     mapFiles.MapFileName,
@@ -92,6 +100,7 @@ export default class MapRenderer {
     canvas: OffscreenCanvas,
     signMarker: GlyphMarker,
     markMarker: GlyphMarker,
+    spawnPointMarker: LayeredGlyphMarker,
     fetchMeshSizes: () => Promise<PrefabMeshSizes>,
     fetchDensityScores: () => Promise<PrefabDensityScores>,
     fetchDistrictColors: () => Promise<DistrictColors>,
@@ -101,6 +110,7 @@ export default class MapRenderer {
     this.#signAnchor = signMarker.anchor;
     this.#markPath2D = new Path2D(markMarker.d);
     this.#markAnchor = markMarker.anchor;
+    this.#spawnPointMarker = spawnPointMarker;
     // WHY: static tables are fetched on demand inside the worker, mirroring PrefabFilter's CacheHolder usage. The deconstructor is a no-op because nothing here owns external resources.
     const noop = () => {};
     this.#meshSizesHolder = new CacheHolder(fetchMeshSizes, noop);
@@ -173,6 +183,10 @@ export default class MapRenderer {
     if (this.prefabSignAlpha > 0) {
       context.globalAlpha = this.prefabSignAlpha;
       this.#drawPrefabSigns(context, width, height, meshSizes);
+    }
+    if (this.spawnPointAlpha > 0) {
+      context.globalAlpha = this.spawnPointAlpha;
+      this.#drawSpawnPoints(context, width, height);
     }
     if (this.markerCoords) {
       context.globalAlpha = 1;
@@ -439,6 +453,29 @@ export default class MapRenderer {
       );
     }
 
+    context.restore();
+  }
+
+  #drawSpawnPoints(
+    context: OffscreenCanvasRenderingContext2D,
+    width: number,
+    height: number,
+  ) {
+    const pixelSize = Math.max(1, Math.round(this.prefabSignSize));
+    const sprite = buildLayeredGlyphSprite(
+      this.#spawnPointMarker.layers,
+      pixelSize,
+    );
+
+    context.save();
+    context.resetTransform();
+    for (const { x, z } of this.spawnPoints) {
+      context.drawImage(
+        sprite,
+        Math.round((width / 2 + x) * this.scale - sprite.width / 2),
+        Math.round((height / 2 - z) * this.scale - sprite.height / 2),
+      );
+    }
     context.restore();
   }
 
