@@ -562,67 +562,67 @@ describe("FileHandler: clearing the map", () => {
 
 describe("FileHandler: the map name after a failure", () => {
   type App = ReturnType<typeof setup>;
+  type Failure = [string, string, (app: App) => unknown];
 
   /** An app that has loaded a folder "Map A" with only these files. */
   const loadedApp = async (...names: string[]) => {
     const app = setup();
-    await app.drop([
-      directoryEntry(
-        "Map A",
-        names.map((n) => fileEntry(n)),
-      ),
-    ]);
+    const files = names.map((n) => fileEntry(n));
+    await app.drop([directoryEntry("Map A", files)]);
     return app;
   };
-  const failFetch = (suffix: string) => {
+  const pickMapB = (app: App, contents: Record<string, string>) => {
+    const files = Object.entries(contents);
+    app.pick(files.map(([name, text]) => file(name, "Map B", text)));
+  };
+  const dropMapB = (app: App, ...files: FileSystemEntry[]) =>
+    app.drop([directoryEntry("Map B", files)]);
+  const loadBundledWithout = (app: App, missing: string) => {
     vi.stubGlobal("fetch", (url: string) =>
       Promise.resolve(
-        new Response(url, { status: url.endsWith(suffix) ? 500 : 200 }),
+        new Response(url, { status: url.endsWith(missing) ? 404 : 200 }),
       ),
     );
+    return app.selectBundledMap("Navezgane");
   };
-  const expectFailure = (app: App) =>
-    vi.waitFor(() => {
+  const clearWithout = (app: App, unremovable: string) => {
+    app.dir.failing.add(unremovable);
+    app.clickClear();
+  };
+  const runFailure = async (app: App, fail: (app: App) => unknown) => {
+    app.processor.failing.add("biomes.png");
+    await Promise.resolve(fail(app)).catch(() => {});
+    await vi.waitFor(() => {
       expect(app.dialog.state).toBe("error");
       expect(app.handler.isProcessing).toBe(false);
     });
-  it.each<[string, string, (app: App) => unknown]>([
+  };
+
+  it.each<Failure>([
     [
       "a picked folder has a broken file",
       "Map B",
-      (app) => {
-        app.processor.failing.add("biomes.png");
-        app.pick([file("biomes.png", "Map B"), file("prefabs.xml", "Map B")]);
-      },
+      (app) => pickMapB(app, { "biomes.png": "x", "prefabs.xml": "x" }),
     ],
     [
       "a picked folder has an empty file",
       "Map B",
-      (app) => {
-        app.pick([
-          file("map_info.xml", "Map B"),
-          file("prefabs.xml", "Map B", ""),
-        ]);
-      },
+      (app) => pickMapB(app, { "map_info.xml": "x", "prefabs.xml": "" }),
     ],
     [
       "a dropped folder has a broken file",
       "Map B",
-      (app) => {
-        app.processor.failing.add("biomes.png");
-        return app.drop([directoryEntry("Map B", [fileEntry("biomes.png")])]);
-      },
+      (app) => dropMapB(app, fileEntry("biomes.png")),
     ],
     [
       "a dropped folder has an empty file",
       "Map B",
-      (app) => app.drop([directoryEntry("Map B", [fileEntry("dtm.raw", "")])]),
+      (app) => dropMapB(app, fileEntry("dtm.raw", "")),
     ],
     [
       "a dropped folder has an unreadable file",
       "Map B",
-      (app) =>
-        app.drop([directoryEntry("Map B", [unreadableEntry("dtm.raw")])]),
+      (app) => dropMapB(app, unreadableEntry("dtm.raw")),
     ],
     [
       "a dropped folder cannot be listed",
@@ -632,77 +632,46 @@ describe("FileHandler: the map name after a failure", () => {
     [
       "the first file of a bundled map cannot be fetched",
       "Navezgane",
-      (app) => {
-        failFetch("map_info.xml");
-        return app.selectBundledMap("Navezgane");
-      },
+      (app) => loadBundledWithout(app, "map_info.xml"),
     ],
     [
       // WHY: clearing also "removes" the map files that do not exist.
       "clearing cannot remove the only stored file",
       "",
-      (app) => {
-        app.dir.failing.add("prefabs.xml");
-        app.clickClear();
-      },
+      (app) => clearWithout(app, "prefabs.xml"),
     ],
   ])("returns to the earlier one if %s", async (_, attempted, fail) => {
     const app = await loadedApp("prefabs.xml");
 
-    await Promise.resolve(fail(app)).catch(() => {});
-    await expectFailure(app);
+    await runFailure(app, fail);
 
     expect(await app.contents()).toEqual({ "prefabs.xml": "prefabs.xml" });
     expect(app.announcedMapNames).toEqual(["Map A", attempted, "Map A"]);
   });
 
-  it.each<[string, string, (app: App) => unknown]>([
+  it.each<Failure>([
     [
+      // WHY: Map A has no spawnpoints.xml, but the map_info.xml of the next case.
       "a picked folder",
       "Map B",
-      (app) => {
-        app.processor.failing.add("biomes.png");
-        // WHY: Map A has no such file.
-        app.pick([
-          file("spawnpoints.xml", "Map B"),
-          file("biomes.png", "Map B"),
-        ]);
-      },
+      (app) => pickMapB(app, { "spawnpoints.xml": "x", "biomes.png": "x" }),
     ],
     [
       "a dropped folder",
       "Map B",
-      (app) => {
-        app.processor.failing.add("biomes.png");
-        return app.drop([
-          directoryEntry("Map B", [
-            fileEntry("map_info.xml"),
-            fileEntry("biomes.png"),
-          ]),
-        ]);
-      },
+      (app) =>
+        dropMapB(app, fileEntry("map_info.xml"), fileEntry("biomes.png")),
     ],
     [
       "a bundled map",
       "Navezgane",
-      (app) => {
-        failFetch("biomes.png");
-        return app.selectBundledMap("Navezgane");
-      },
+      (app) => loadBundledWithout(app, "biomes.png"),
     ],
-    [
-      "clearing",
-      "",
-      (app) => {
-        app.dir.failing.add("prefabs.xml");
-        app.clickClear();
-      },
-    ],
+    ["clearing", "", (app) => clearWithout(app, "prefabs.xml")],
   ])("stays the new one if %s fails halfway", async (_, attempted, fail) => {
     const app = await loadedApp("map_info.xml", "prefabs.xml");
 
-    await Promise.resolve(fail(app)).catch(() => {});
-    await expectFailure(app);
+    await runFailure(app, fail);
 
     expect(app.announcedMapNames).toEqual(["Map A", attempted]);
   });
@@ -713,9 +682,9 @@ describe("FileHandler: the map name after a failure", () => {
       throw new Error("listener failed");
     });
 
-    await expect(
-      app.drop([directoryEntry("Map B", [fileEntry("prefabs.xml")])]),
-    ).rejects.toThrow("listener failed");
+    await expect(dropMapB(app, fileEntry("prefabs.xml"))).rejects.toThrow(
+      "listener failed",
+    );
 
     expect(app.announcedMapNames).toEqual(["Map A", "Map B"]);
   });
