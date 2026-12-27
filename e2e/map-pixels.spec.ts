@@ -73,11 +73,11 @@ const DRIVEWAY: Point = [120, 160];
 const UNKNOWN_SIZE_POI: Point = [260, 45];
 
 const SPAWN_POINTS_XML = `<spawnpoints>
-  <spawnpoint position="-200,40.5,-100" rotation="0,51,0" />
+  <spawnpoint position="-199.5,40.5,-100.5" rotation="0,51,0" />
   <spawnpoint position="-240,40.5,120" rotation="0,51,0" />
 </spawnpoints>`;
 
-/** Canvas position of the first spawn point above. The second is on `POI`. */
+/** Canvas pixel of the first spawn point above. The second is on `POI`. */
 const SPAWN_POINT: Point = [60, 170];
 
 function flatLayer(name: LayerName, firstBand: number): Uint8Array {
@@ -355,7 +355,11 @@ test.describe("pixels of the 2D map", () => {
 
     await set(page, { "spawn-point-alpha": 1, scale: 1 });
     const [x, y] = SPAWN_POINT;
-    await expectPixels(page, spawnPointPixels([x * 2, y * 2]));
+    await expectPixels(page, [
+      ...spawnPointPixels([x * 2, y * 2]),
+      // WHY: at this scale the half blocks in the position put this pixel wholly inside the outline.
+      [[x * 2 + 4, y * 2], WHITE],
+    ]);
   });
 
   test("keeps spawn points over a reload until the map is unloaded", async ({
