@@ -46,10 +46,9 @@ export interface GlyphMarker {
   anchor: { x: number; y: number };
 }
 
-/** Written by `tools/generate-glyph-markers.ts`. Layers are painted in order. */
+/** Written by `tools/generate-glyph-markers.ts`. Layers are painted in order, centred on the target. */
 export interface LayeredGlyphMarker {
   layers: GlyphLayer[];
-  anchor: GlyphMarker["anchor"];
 }
 
 export interface GlyphLayer {

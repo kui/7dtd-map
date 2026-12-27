@@ -50,7 +50,7 @@ const MARKERS: Readonly<Record<string, MarkerJob>> = {
   },
 };
 
-interface LayeredMarkerJob extends MarkerJob {
+interface LayeredMarkerJob extends Omit<MarkerJob, "anchor"> {
   fontSize: number;
   /** Guards the indexes in `layers` against a font update. */
   contourCount: number;
@@ -70,7 +70,6 @@ const LAYERED_MARKERS: Readonly<Record<string, LayeredMarkerJob>> = {
     fontSize: 231,
     x: -18.6,
     y: 197.7,
-    anchor: { x: 128, y: 128 },
     contourCount: 12,
     layers: [
       {
@@ -124,7 +123,6 @@ async function generateLayeredMarker(name: string, job: LayeredMarkerJob) {
       color,
       strokeWidth,
     })),
-    anchor: job.anchor,
   });
 }
 

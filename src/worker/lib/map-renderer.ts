@@ -462,11 +462,9 @@ export default class MapRenderer {
     height: number,
   ) {
     const pixelSize = Math.max(1, Math.round(this.prefabSignSize));
-    const { layers, anchor } = this.#spawnPointMarker;
-    const sprite = buildLayeredGlyphSprite(layers, pixelSize);
-    const { x: charOffsetX, z: charOffsetY } = anchorOffset(
-      anchor,
-      this.prefabSignSize,
+    const sprite = buildLayeredGlyphSprite(
+      this.#spawnPointMarker.layers,
+      pixelSize,
     );
 
     context.save();
@@ -474,12 +472,8 @@ export default class MapRenderer {
     for (const { x, z } of this.spawnPoints) {
       context.drawImage(
         sprite,
-        Math.round(
-          (width / 2 + x) * this.scale + charOffsetX - sprite.width / 2,
-        ),
-        Math.round(
-          (height / 2 - z) * this.scale + charOffsetY - sprite.height / 2,
-        ),
+        Math.round((width / 2 + x) * this.scale - sprite.width / 2),
+        Math.round((height / 2 - z) * this.scale - sprite.height / 2),
       );
     }
     context.restore();
