@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import MapRenderer from "../worker/lib/map-renderer.ts";
+import { withWorkspaceLock } from "../lib/storage.ts";
 import type { GlyphMarker, Prefab } from "../types/7dtdmap.ts";
 
 type RectArgs = [x: number, y: number, width: number, height: number];
@@ -12,6 +13,9 @@ interface Draw {
 }
 
 let draws: Draw[];
+/** The content of every map image in the workspace, or null if there is none. */
+let stored: Blob | null;
+let decode: (file: Blob) => Promise<unknown>;
 
 class FakePath2D {
   rects: RectArgs[] = [];
@@ -24,6 +28,8 @@ class FakeContext {
   fillStyle = "";
   strokeStyle = "";
   lineWidth = 1;
+  /** The bitmaps that are visible on the canvas. */
+  images: unknown[] = [];
   fill({ rects }: FakePath2D) {
     const { fillStyle: color, lineWidth } = this;
     draws.push({ op: "fill", color, lineWidth, rects });
@@ -36,16 +42,30 @@ class FakeContext {
   restore() {}
   scale() {}
   clearRect() {}
-  drawImage() {}
+  drawImage(image: unknown) {
+    if (image instanceof FakeOffscreenCanvas) {
+      this.images.push(...image.getContext().images);
+    } else {
+      this.images.push(image);
+    }
+  }
 }
 
 class FakeOffscreenCanvas {
   #context = new FakeContext();
-  width: number;
+  #width: number;
   height: number;
   constructor(width: number, height: number) {
-    this.width = width;
+    this.#width = width;
     this.height = height;
+  }
+  get width() {
+    return this.#width;
+  }
+  /** Like a real canvas, loses its content even if the size stays the same. */
+  set width(value: number) {
+    this.#width = value;
+    this.#context.images = [];
   }
   getContext() {
     return this.#context;
@@ -66,19 +86,22 @@ function prefab(name: string, x: number, z: number): Prefab {
 
 beforeEach(() => {
   draws = [];
-  const file = pngHeader(1000);
+  stored = pngHeader(1000);
+  decode = () => Promise.resolve({ close: () => {} });
   const dir = {
     getDirectoryHandle: () => Promise.resolve(dir),
-    getFileHandle: () => Promise.resolve({ getFile: () => file }),
+    getFileHandle: () =>
+      stored
+        ? Promise.resolve({ getFile: () => Promise.resolve(stored) })
+        : Promise.reject(new DOMException("not found", "NotFoundError")),
   };
   vi.stubGlobal("navigator", {
+    locks: navigator.locks,
     storage: { getDirectory: () => Promise.resolve(dir) },
   });
   vi.stubGlobal("Path2D", FakePath2D);
   vi.stubGlobal("OffscreenCanvas", FakeOffscreenCanvas);
-  vi.stubGlobal("createImageBitmap", () =>
-    Promise.resolve({ close: () => {} }),
-  );
+  vi.stubGlobal("createImageBitmap", (file: Blob) => decode(file));
 });
 
 afterEach(() => {
@@ -153,4 +176,115 @@ test("fills a footprint with its district colour at half opacity", async () => {
     ["fill", "rgba(10, 128, 255, 0.5)"],
     ["stroke", "#0a80ff"],
   ]);
+});
+
+function plainRenderer(fetchMeshSizes = () => Promise.resolve({})) {
+  const marker: GlyphMarker = { d: "", anchor: { x: 0, y: 0 } };
+  const canvas = new FakeOffscreenCanvas(300, 150);
+  const renderer = new MapRenderer(
+    canvas as unknown as OffscreenCanvas,
+    marker,
+    marker,
+    { layers: [] },
+    fetchMeshSizes,
+    () => Promise.resolve({}),
+    () => Promise.resolve({}),
+  );
+  renderer.scale = 1;
+  renderer.prefabSignAlpha = 0;
+  return { renderer, canvas };
+}
+
+test("reads the size and the pixels of the same map if a load starts in between", async () => {
+  const { renderer, canvas } = plainRenderer();
+  const oldMap = pngHeader(1000);
+  const newMap = pngHeader(500);
+  let load: Promise<void> | undefined;
+  const slice = oldMap.slice.bind(oldMap);
+  oldMap.slice = (...args) => {
+    load ??= withWorkspaceLock("exclusive", () => {
+      stored = newMap;
+      return Promise.resolve();
+    });
+    return slice(...args);
+  };
+  stored = oldMap;
+  const decoded: Blob[] = [];
+  decode = async (file) => {
+    // WHY: gives the load time to replace the files if nothing holds it up.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    decoded.push(file);
+    expect(stored).toBe(oldMap);
+    return { close: () => {} };
+  };
+
+  await renderer.update();
+  await load;
+
+  expect(decoded).toEqual([oldMap, oldMap, oldMap, oldMap]);
+  expect(canvas.width).toBe(1000);
+  expect(stored).toBe(newMap);
+});
+
+test("draws while another tab draws", async () => {
+  const { renderer, canvas } = plainRenderer();
+
+  await withWorkspaceLock("shared", () => renderer.update());
+
+  expect(canvas.width).toBe(1000);
+});
+
+test("does not hold up a load while the static tables are fetched", async () => {
+  const response = Promise.withResolvers<Record<string, never>>();
+  const requested = Promise.withResolvers<undefined>();
+  const { renderer, canvas } = plainRenderer(() => {
+    requested.resolve(undefined);
+    return response.promise;
+  });
+
+  const update = renderer.update();
+  await requested.promise;
+  await withWorkspaceLock("exclusive", () => {
+    stored = pngHeader(500);
+    return Promise.resolve();
+  });
+  response.resolve({});
+  await update;
+
+  expect(canvas.width).toBe(500);
+});
+
+test("blanks the canvas of a removed map even if a static table fails", async () => {
+  const { renderer, canvas } = plainRenderer(() =>
+    Promise.reject(new Error("offline")),
+  );
+  await expect(renderer.update()).rejects.toThrow("offline");
+  expect(canvas.width).toBe(300);
+
+  stored = null;
+  renderer.invalidate = [
+    "biomes.png",
+    "splat3.png",
+    "splat4.png",
+    "radiation.png",
+  ];
+  await renderer.update();
+
+  expect([canvas.width, canvas.height]).toEqual([1, 1]);
+});
+
+test("draws the earlier composite after a draw that failed to decode", async () => {
+  const { renderer, canvas } = plainRenderer();
+  await renderer.update();
+  const drawn = [...canvas.getContext().images];
+  expect(drawn).toHaveLength(4);
+
+  decode = () => Promise.reject(new Error("broken image"));
+  renderer.brightness = "50%";
+  await expect(renderer.update()).rejects.toThrow("Failed to decode image");
+  expect(canvas.getContext().images).toEqual(drawn);
+  renderer.brightness = "100%";
+  await renderer.update();
+
+  expect(canvas.getContext().images).toEqual(drawn);
 });

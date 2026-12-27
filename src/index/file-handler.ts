@@ -237,13 +237,32 @@ export class FileHandler {
     }
 
     const workspace = await this.#workspace;
-    const resourceNames = resourceList.map(({ name }) => name);
     const processedNames: MapFileName[] = [];
     const announce = async () => {
       if (processedNames.length === 0) return;
       await this.#listeners.dispatch(processedNames);
     };
 
+    try {
+      // WHY: one lock for all files, so that no draw mixes the files of two maps.
+      await storage.withWorkspaceLock("exclusive", () =>
+        this.#storeAll(resourceList, workspace, progression, processedNames),
+      );
+    } catch (e) {
+      await announce().catch(printError);
+      throw e;
+    }
+    await announce();
+  }
+
+  /** Adds each file to `processedNames` once it is stored, even if a later one fails. */
+  async #storeAll(
+    resourceList: ResourceLike[],
+    workspace: storage.MapDir,
+    progression: FileProgressionIndicator | null,
+    processedNames: MapFileName[],
+  ) {
+    const resourceNames = resourceList.map(({ name }) => name);
     // TODO parallelize
     for (const resource of resourceList) {
       if (hasPreferWorldFileNameIn(resource.name, resourceNames)) {
@@ -262,14 +281,11 @@ export class FileHandler {
         processedNames.push(await this.#store(resource, workspace));
         this.#updateSplatWarning(resource);
       } catch (e) {
-        await announce().catch(printError);
         const action = "remove" in resource ? "remove" : "load";
         throw resourceError(action, resource.name, e);
       }
       progression?.setState(resource.name, "completed");
     }
-
-    await announce();
   }
 
   #updateSplatWarning(resource: ResourceLike) {

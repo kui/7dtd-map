@@ -1,5 +1,5 @@
 import { FileHandler } from "../index/file-handler.ts";
-import { MapDir } from "../lib/storage.ts";
+import { MapDir, withWorkspaceLock } from "../lib/storage.ts";
 import type { BundledMapHandler } from "../index/bundled-map-handler.ts";
 import type { DialogHandler } from "../index/dialog-handler.ts";
 import type { DndHandler } from "../index/dnd-handler.ts";
@@ -840,6 +840,104 @@ describe("FileHandler: clearing the map", () => {
     expect(app.announcedMapNames).toEqual([""]);
     expect(app.dialog.openCount).toBe(0);
     expect(errors).toEqual([]);
+  });
+});
+
+describe("FileHandler: the workspace lock", () => {
+  type App = ReturnType<typeof setup>;
+  /** What a draw that is requested now would see once it may read. */
+  const contentsForDraw = (app: App) =>
+    withWorkspaceLock("shared", () => app.contents());
+  const isProcessing = (app: App) =>
+    vi.waitFor(() => {
+      expect(app.dialog.isOpen).toBe(true);
+    });
+
+  it("keeps a draw waiting until every file is stored", async () => {
+    const app = setup({ "map_info.xml": "old" });
+    const gate = Promise.withResolvers<undefined>();
+    app.processor.gate = gate.promise;
+
+    app.pick(["map_info.xml", "biomes.png", "prefabs.xml"].map((n) => file(n)));
+    await vi.waitFor(async () => {
+      expect(await app.contents()).toEqual({ "map_info.xml": "map_info.xml" });
+    });
+    const seen = contentsForDraw(app);
+    gate.resolve(undefined);
+
+    expect(await seen).toEqual({
+      "map_info.xml": "map_info.xml",
+      "biomes.png": "processed biomes.png",
+      "prefabs.xml": "prefabs.xml",
+    });
+  });
+
+  it.each([
+    [
+      "loading",
+      (app: App) => {
+        app.pick([file("prefabs.xml")]);
+      },
+      { "prefabs.xml": "prefabs.xml" },
+    ],
+    [
+      "clearing",
+      (app: App) => {
+        app.clickClear();
+      },
+      {},
+    ],
+  ])("waits for a draw before %s", async (_, start, after) => {
+    const app = setup({ "prefabs.xml": "old" });
+
+    await withWorkspaceLock("shared", async () => {
+      start(app);
+      await vi.waitFor(async () => {
+        const { pending } = await navigator.locks.query();
+        expect(pending).toHaveLength(1);
+      });
+      expect(await app.contents()).toEqual({ "prefabs.xml": "old" });
+    });
+    await app.nextUpdate();
+
+    expect(await app.contents()).toEqual(after);
+  });
+
+  it.each([
+    ["succeeds", []],
+    ["fails halfway", ["biomes.png"]],
+  ])(
+    "lets the listeners read the files after a load that %s",
+    async (_, failing) => {
+      const app = setup();
+      app.processor.failing = new Set(failing);
+      const seen: string[][] = [];
+      app.handler.addListener(async () => {
+        seen.push(Object.keys(await contentsForDraw(app)));
+      });
+
+      app.pick([file("prefabs.xml"), file("biomes.png")]);
+      await isProcessing(app);
+      await vi.waitFor(() => {
+        expect(app.handler.isProcessing).toBe(false);
+      });
+
+      expect(seen).toEqual([
+        failing.length > 0 ? ["prefabs.xml"] : ["prefabs.xml", "biomes.png"],
+      ]);
+    },
+  );
+
+  it("can load again after a load that stored nothing", async () => {
+    const app = setup();
+    app.processor.failing.add("biomes.png");
+    await expect(app.drop([fileEntry("biomes.png")])).rejects.toThrow();
+
+    await app.drop([fileEntry("prefabs.xml")]);
+
+    expect(await contentsForDraw(app)).toEqual({
+      "prefabs.xml": "prefabs.xml",
+    });
   });
 });
 

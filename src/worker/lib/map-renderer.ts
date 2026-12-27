@@ -135,11 +135,33 @@ export default class MapRenderer {
   });
 
   async #updateImmediately(): Promise<void> {
-    const sizes = await Promise.all(
-      mapFiles.MAP_IMAGE_FILE_NAMES.map((f) => this.#nativeSize(f)),
-    );
-    const { width, height } = mapSize(...sizes);
-    if (width === 0 || height === 0) {
+    const tables = Promise.all([
+      this.#meshSizesHolder.get(),
+      this.#districtColorsHolder.get(),
+      this.#densityScoresHolder.get(),
+    ]);
+    // WHY: a slow request must not hold up a load, and a failed one must not keep a removed map on the canvas.
+    await Promise.allSettled([tables]);
+
+    const drawn = await storage.withWorkspaceLock("shared", async () => {
+      const sizes = await Promise.all(
+        mapFiles.MAP_IMAGE_FILE_NAMES.map((f) => this.#nativeSize(f)),
+      );
+      const { width, height } = mapSize(...sizes);
+      if (width === 0 || height === 0) return null;
+      const [meshSizes, districtColors, densityScores] = await tables;
+      const base = await this.#composeBase(
+        Math.max(1, Math.round(width * this.scale)),
+        Math.max(1, Math.round(height * this.scale)),
+        width,
+        height,
+        meshSizes,
+        densityScores,
+        districtColors,
+      );
+      return { base, width, height, meshSizes };
+    });
+    if (!drawn) {
       this.canvas.width = 1;
       this.canvas.height = 1;
       // WHY: this path skips #composeBase, so the mirror must be cleared here or the previous map would linger in the terrain viewer.
@@ -150,32 +172,15 @@ export default class MapRenderer {
       return;
     }
 
-    const canvasWidth = Math.max(1, Math.round(width * this.scale));
-    const canvasHeight = Math.max(1, Math.round(height * this.scale));
-
+    const { base, width, height, meshSizes } = drawn;
     const context = this.canvas.getContext("2d");
     if (!context) throw new Error("Failed to get 2d context");
 
-    const [meshSizes, districtColors, densityScores] = await Promise.all([
-      this.#meshSizesHolder.get(),
-      this.#districtColorsHolder.get(),
-      this.#densityScoresHolder.get(),
-    ]);
-
-    // WHY: compose the base map and footprint overlay before touching the visible canvas. Resizing the canvas clears it, so doing that ahead of an await would flash a blank canvas while scaling. Resize and redraw run in one synchronous pass below.
-    const base = await this.#composeBase(
-      canvasWidth,
-      canvasHeight,
-      width,
-      height,
-      meshSizes,
-      densityScores,
-      districtColors,
-    );
-    this.canvas.width = canvasWidth;
-    this.canvas.height = canvasHeight;
+    // WHY: resizing clears the visible canvas, so an await between here and the redraw would flash it blank.
+    this.canvas.width = base.width;
+    this.canvas.height = base.height;
     context.imageSmoothingEnabled = false;
-    if (base) context.drawImage(base, 0, 0);
+    context.drawImage(base, 0, 0);
 
     // WHY: sign and marker overlays sit on top of the cached composite and are redrawn every paint so filter and flag interactions stay responsive.
     context.save();
@@ -321,7 +326,7 @@ export default class MapRenderer {
     meshSizes: PrefabMeshSizes,
     densityScores: PrefabDensityScores,
     districtColors: DistrictColors,
-  ): Promise<OffscreenCanvas | null> {
+  ): Promise<OffscreenCanvas> {
     const key = [
       width,
       height,
@@ -344,15 +349,16 @@ export default class MapRenderer {
       return this.#composite;
     }
 
+    const [biomes, splat3, splat4, rad] = await Promise.all(
+      mapFiles.MAP_IMAGE_FILE_NAMES.map((f) => this.#decode(f, width, height)),
+    );
+
+    // WHY: resizing clears the cached composite, which must stay as it was if a decode fails.
     const canvas = this.#composite ?? new OffscreenCanvas(width, height);
     canvas.width = width;
     canvas.height = height;
     const context = canvas.getContext("2d");
     if (!context) throw new Error("Failed to get 2d context");
-
-    const [biomes, splat3, splat4, rad] = await Promise.all(
-      mapFiles.MAP_IMAGE_FILE_NAMES.map((f) => this.#decode(f, width, height)),
-    );
 
     try {
       context.clearRect(0, 0, width, height);

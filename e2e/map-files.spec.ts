@@ -351,8 +351,7 @@ base(
 );
 
 // WHY: the tests below press keys because selectOption() dispatches change by itself, even if the browser would not.
-// WHY: `base` because loading a map while the previous one is being drawn can log a read error.
-base("steps through the bundled maps with the keyboard", async ({ page }) => {
+test("steps through the bundled maps with the keyboard", async ({ page }) => {
   const { select, expectLoaded } = await openPageWithTinyMaps(page);
 
   for (const [key, mapName] of [
@@ -366,6 +365,50 @@ base("steps through the bundled maps with the keyboard", async ({ page }) => {
   }
 });
 
+test("loading and drawing the map wait for each other", async ({ page }) => {
+  const { select, dialog, expectLoaded } = await openPageWithTinyMaps(page);
+  const canvas = page.locator("#map");
+  const scale = page.locator("#scale");
+  /** Takes the lock of the workspace, as another tab would. */
+  const hold = (mode: LockMode) =>
+    page.evaluateHandle(async (lockMode) => {
+      const { promise, resolve } = Promise.withResolvers<undefined>();
+      await new Promise<void>((granted) => {
+        void navigator.locks.request("workspace", { mode: lockMode }, () => {
+          granted();
+          return promise;
+        });
+      });
+      return { release: () => resolve(undefined) };
+    }, mode);
+  const expectWaiting = (mode: LockMode) =>
+    expect
+      .poll(() =>
+        page.evaluate(async () =>
+          (await navigator.locks.query()).pending?.map((lock) => lock.mode),
+        ),
+      )
+      .toEqual([mode]);
+
+  const draw = await hold("shared");
+  await select.press("n");
+  await expectWaiting("exclusive");
+  await expect(dialog).toBeVisible();
+  expect(await storedSizes(page)).toEqual({});
+  await draw.evaluate(({ release }) => release());
+  await expectLoaded("Navezgane");
+  await scale.fill("1");
+  await expect(canvas).toHaveJSProperty("width", 16);
+
+  const load = await hold("exclusive");
+  await scale.fill("0.5");
+  await expectWaiting("shared");
+  await expect(canvas).toHaveJSProperty("width", 16);
+  await load.evaluate(({ release }) => release());
+  await expect(canvas).toHaveJSProperty("width", 8);
+});
+
+// WHY: `base` because a choice that is refused while clearing logs an error.
 base(
   "loads the same bundled map again after another change",
   async ({ page }) => {
