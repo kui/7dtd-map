@@ -163,6 +163,7 @@ export class FileHandler {
   }
 
   async #pushFiles(files: File[]) {
+    rejectEmptyFiles(files);
     this.#bundledMapHandler.clearSelection();
     await this.#process(
       files.flatMap((file) => {
@@ -236,13 +237,32 @@ export class FileHandler {
     }
 
     const workspace = await this.#workspace;
-    const resourceNames = resourceList.map(({ name }) => name);
     const processedNames: MapFileName[] = [];
     const announce = async () => {
       if (processedNames.length === 0) return;
       await this.#listeners.dispatch(processedNames);
     };
 
+    try {
+      // WHY: one lock for all files, so that no draw mixes the files of two maps.
+      await storage.withWorkspaceLock("exclusive", () =>
+        this.#storeAll(resourceList, workspace, progression, processedNames),
+      );
+    } catch (e) {
+      await announce().catch(printError);
+      throw e;
+    }
+    await announce();
+  }
+
+  /** Adds each file to `processedNames` once it is stored, even if a later one fails. */
+  async #storeAll(
+    resourceList: ResourceLike[],
+    workspace: storage.MapDir,
+    progression: FileProgressionIndicator | null,
+    processedNames: MapFileName[],
+  ) {
+    const resourceNames = resourceList.map(({ name }) => name);
     // TODO parallelize
     for (const resource of resourceList) {
       if (hasPreferWorldFileNameIn(resource.name, resourceNames)) {
@@ -261,14 +281,11 @@ export class FileHandler {
         processedNames.push(await this.#store(resource, workspace));
         this.#updateSplatWarning(resource);
       } catch (e) {
-        await announce().catch(printError);
         const action = "remove" in resource ? "remove" : "load";
         throw resourceError(action, resource.name, e);
       }
       progression?.setState(resource.name, "completed");
     }
-
-    await announce();
   }
 
   #updateSplatWarning(resource: ResourceLike) {
@@ -332,6 +349,16 @@ function resourceError(action: "load" | "remove", name: string, e: unknown) {
   return new Error(`Failed to ${action} ${name}: ${errorMessage(e)}`, {
     cause: e,
   });
+}
+
+/** Files that the load would not use may be empty. */
+function rejectEmptyFiles(files: File[]) {
+  const names = files.map(({ name }) => name);
+  for (const { name, size } of files) {
+    if (size > 0 || !isLoadable(name)) continue;
+    if (hasPreferWorldFileNameIn(name, names)) continue;
+    throw resourceError("load", name, new Error("the file is empty"));
+  }
 }
 
 function isLoadable(name: string): boolean {

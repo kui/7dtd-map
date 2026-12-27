@@ -1,6 +1,11 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import {
+  expect,
+  type Page,
+  test as base,
+  type TestInfo,
+} from "@playwright/test";
 import { encode } from "fast-png";
 import { test } from "./fixtures.ts";
 
@@ -244,6 +249,39 @@ test.describe("pixels of the 2D map", () => {
       [band4, radiation],
     ]);
   });
+
+  // WHY: `base` because the shared fixture fails a test on console errors, and a failed draw logs one.
+  base(
+    "keeps the map whole after a draw that fails",
+    async ({ page }, testInfo) => {
+      await openMap(page, testInfo, { settings: { "prefab-sign-size": 60 } });
+      const whole = BAND_CENTERS.map((point, i): [Point, Rgb] => [
+        point,
+        LAYER_COLORS[LAYERS[i] ?? "biomes"],
+      ]);
+      await expectPixels(page, whole);
+      await page.evaluate(async () => {
+        const root = await navigator.storage.getDirectory();
+        const workspace = await root.getDirectoryHandle("workspace");
+        const file = await workspace.getFileHandle("biomes.png");
+        const writable = await file.createWritable();
+        await writable.write("junk");
+        await writable.close();
+      });
+
+      const failed = page.waitForEvent("console", (message) =>
+        message.text().includes("Failed to decode image: biomes.png"),
+      );
+      await set(page, { brightness: 50 });
+      await failed;
+      // WHY: only the flag shows that the map was drawn again.
+      await set(page, { brightness: 100 });
+      const [x, y] = [70, 230];
+      await page.locator("#map").click({ position: { x, y } });
+
+      await expectPixels(page, [[[x + 12, y - 42], RED], ...whole]);
+    },
+  );
 
   test("draws the outline, border and fill of prefab footprints", async ({
     page,

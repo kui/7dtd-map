@@ -1,284 +1,13 @@
-import { FileHandler } from "../index/file-handler.ts";
-import { MapDir } from "../lib/storage.ts";
-import type { BundledMapHandler } from "../index/bundled-map-handler.ts";
-import type { DialogHandler } from "../index/dialog-handler.ts";
-import type { DndHandler } from "../index/dnd-handler.ts";
-import type { FileProcessorInputMessage } from "../worker/types.ts";
+import { withWorkspaceLock } from "../lib/storage.ts";
+import { MAP_FILE_NAMES } from "../../lib/map-files.ts";
 import {
-  getMapFileName,
-  MAP_FILE_NAMES,
-  type MapFileName,
-} from "../../lib/map-files.ts";
+  directoryEntry,
+  file,
+  fileEntry,
+  setup,
+  unreadableEntry,
+} from "./file-handler-setup.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-
-class FakeDirHandle {
-  kind = "directory" as const;
-  name = "workspace";
-  files = new Map<string, Blob>();
-  /** Names that cannot be written or removed. */
-  failing = new Set<string>();
-
-  constructor(initial: Record<string, string> = {}) {
-    for (const [name, text] of Object.entries(initial)) {
-      this.files.set(name, new Blob([text]));
-    }
-  }
-
-  getFileHandle(name: string, opts?: { create?: boolean }) {
-    if (!this.files.has(name)) {
-      if (!opts?.create) return Promise.reject(notFound());
-      this.files.set(name, new Blob());
-    }
-    return Promise.resolve({
-      getFile: () => Promise.resolve(this.files.get(name)),
-      createWritable: () =>
-        Promise.resolve({
-          write: (data: Blob) => {
-            if (this.failing.has(name)) return Promise.reject(broken());
-            this.files.set(name, data);
-            return Promise.resolve();
-          },
-          close: () => Promise.resolve(),
-          abort: () => Promise.resolve(),
-        }),
-    });
-  }
-
-  removeEntry(name: string) {
-    if (this.failing.has(name)) return Promise.reject(broken());
-    return this.files.delete(name)
-      ? Promise.resolve()
-      : Promise.reject(notFound());
-  }
-
-  async *keys(): AsyncIterableIterator<string> {
-    yield* this.files.keys();
-  }
-}
-
-function notFound() {
-  return new DOMException("not found", "NotFoundError");
-}
-
-function broken() {
-  return new DOMException("storage is broken", "UnknownError");
-}
-
-/** Stands in for the file-processor worker: writes "processed <input>". */
-class FakeProcessor {
-  processed: string[] = [];
-  failing = new Set<string>();
-  /** Workers do not reply until this resolves. */
-  gate = Promise.resolve();
-  #workspace: MapDir;
-
-  constructor(workspace: MapDir) {
-    this.#workspace = workspace;
-  }
-
-  createWorker(): Worker {
-    let reply: (event: { data: unknown }) => void = () => {};
-    return {
-      addEventListener: (type: string, listener: typeof reply) => {
-        if (type === "message") reply = listener;
-      },
-      postMessage: (message: FileProcessorInputMessage) => {
-        void this.#process(message).then((data) => {
-          reply({ data });
-        });
-      },
-      terminate: () => {},
-    } as unknown as Worker;
-  }
-
-  async #process(message: FileProcessorInputMessage) {
-    await this.gate;
-    this.processed.push(message.name);
-    if (this.failing.has(message.name)) {
-      return { ok: false, message: "wrong PNG signature" };
-    }
-    const source =
-      "blob" in message ? await message.blob.text() : `url ${message.url}`;
-    const name = getMapFileName(message.name);
-    const output = new Blob([`processed ${source}`]);
-    await this.#workspace.put(name, output);
-    return { ok: true, value: { name, size: output.size } };
-  }
-}
-
-class FakeDialog {
-  isOpen = false;
-  openCount = 0;
-  state = "dragover";
-  error = "";
-  /** The rows of the latest progress list. */
-  progress: Record<string, string> = {};
-
-  open() {
-    this.openCount++;
-    this.isOpen = true;
-  }
-  close() {
-    this.isOpen = false;
-  }
-  showError(message: string) {
-    this.error = message;
-    this.state = "error";
-    this.open();
-  }
-  createProgression(names: string[]) {
-    this.progress = Object.fromEntries(names.map((n) => [n, "processing"]));
-    return {
-      setState: (name: string, state: string) => {
-        this.progress[name] = state;
-      },
-    };
-  }
-}
-
-function setup(
-  initialFiles: Record<string, string> = {},
-  openWorkspace?: (workspace: MapDir) => Promise<MapDir>,
-) {
-  const dir = new FakeDirHandle(initialFiles);
-  const workspace = new MapDir(dir as unknown as FileSystemDirectoryHandle);
-  const processor = new FakeProcessor(workspace);
-  const dialog = new FakeDialog();
-  const filesInput = Object.assign(new EventTarget(), {
-    files: null as File[] | null,
-  });
-  const clearButton = new EventTarget();
-  const mapNameInput = Object.assign(new EventTarget(), { value: "" });
-  // WHY: other handlers learn the new name from the input event, not from the value.
-  const announcedMapNames: string[] = [];
-  mapNameInput.addEventListener("input", () => {
-    announcedMapNames.push(mapNameInput.value);
-  });
-  let drop: (m: { files: FileSystemEntry[] }) => unknown = () => {};
-  let selectBundled: (m: {
-    mapName: string;
-    mapDir: string;
-  }) => unknown = () => {};
-
-  const handler = new FileHandler(
-    {
-      files: filesInput as unknown as HTMLInputElement,
-      clearMap: clearButton as unknown as HTMLButtonElement,
-      mapName: mapNameInput as unknown as HTMLInputElement,
-    },
-    dialog as unknown as DialogHandler,
-    () => processor.createWorker(),
-    {
-      addListener: (fn: typeof drop) => {
-        drop = fn;
-      },
-    } as unknown as DndHandler,
-    {
-      addListener: (fn: typeof selectBundled) => {
-        selectBundled = fn;
-      },
-      clearSelection: () => {},
-    } as unknown as BundledMapHandler,
-    openWorkspace?.(workspace) ?? Promise.resolve(workspace),
-  );
-  const updates: MapFileName[][] = [];
-  handler.addListener((names) => {
-    updates.push(names);
-  });
-
-  return {
-    handler,
-    dir,
-    processor,
-    dialog,
-    updates,
-    announcedMapNames,
-    mapNameInput,
-    pick(files: File[]) {
-      filesInput.files = files;
-      filesInput.dispatchEvent(new Event("change"));
-    },
-    async drop(entries: FileSystemEntry[]) {
-      // WHY: in the page, the drag has already opened the dialog by the time of the drop.
-      dialog.state = "dragover";
-      dialog.open();
-      await drop({ files: entries });
-    },
-    async selectBundledMap(mapName: string) {
-      await selectBundled({ mapName, mapDir: `maps/${mapName}` });
-    },
-    clickClear() {
-      clearButton.dispatchEvent(new Event("click"));
-    },
-    async contents() {
-      const entries = await Promise.all(
-        Array.from(dir.files, async ([name, blob]) => [
-          name,
-          await blob.text(),
-        ]),
-      );
-      return Object.fromEntries(entries) as Record<string, string>;
-    },
-    async nextUpdate() {
-      const count = updates.length;
-      await vi.waitFor(() => {
-        expect(updates.length).toBeGreaterThan(count);
-      });
-      return new Set(updates[count]);
-    },
-  };
-}
-
-function file(name: string, directory?: string): File {
-  const f = new File([name], name);
-  Object.defineProperty(f, "webkitRelativePath", {
-    value: directory ? `${directory}/${name}` : "",
-  });
-  return f;
-}
-
-function fileEntry(name: string, content = name): FileSystemEntry {
-  return {
-    name,
-    isFile: true,
-    isDirectory: false,
-    file: (resolve: (f: File) => void) => {
-      resolve(new File([content], name));
-    },
-  } as unknown as FileSystemEntry;
-}
-
-function unreadableEntry(name: string): FileSystemEntry {
-  return {
-    name,
-    isFile: true,
-    isDirectory: false,
-    file: (_: unknown, reject: (e: unknown) => void) => {
-      reject(new DOMException("file is gone", "NotFoundError"));
-    },
-  } as unknown as FileSystemEntry;
-}
-
-/** Like Chromium, returns at most 100 entries per `readEntries()` call. */
-function directoryEntry(
-  name: string,
-  children: FileSystemEntry[],
-): FileSystemEntry {
-  return {
-    name,
-    isFile: false,
-    isDirectory: true,
-    createReader: () => {
-      let remaining = children;
-      return {
-        readEntries: (resolve: (entries: FileSystemEntry[]) => void) => {
-          resolve(remaining.slice(0, 100));
-          remaining = remaining.slice(100);
-        },
-      };
-    },
-  } as unknown as FileSystemEntry;
-}
 
 /** A world folder as the game writes it, and what loading it should store. */
 const WORLD_FILES = [
@@ -581,6 +310,88 @@ describe("FileHandler: drag and drop", () => {
   });
 });
 
+describe("FileHandler: empty files", () => {
+  const load = {
+    picked: async (
+      app: ReturnType<typeof setup>,
+      contents: [string, string][],
+    ) => {
+      app.pick(contents.map(([name, text]) => file(name, "", text)));
+      await vi.waitFor(() => {
+        expect(app.handler.isProcessing).toBe(false);
+      });
+    },
+    dropped: async (
+      app: ReturnType<typeof setup>,
+      contents: [string, string][],
+    ) => {
+      await app
+        .drop(contents.map(([name, text]) => fileEntry(name, text)))
+        .catch(() => {});
+    },
+  };
+
+  describe.each(["picked", "dropped"] as const)("%s", (how) => {
+    it.each([
+      ["prefabs.xml", "prefabs.xml"],
+      ["biomes.png", "biomes.png"],
+      ["dtm.raw", "dtm_block.raw.gz"],
+      ["splat3_processed.png", "splat3.png"],
+    ])("refuses an empty %s and stores nothing", async (name, stored) => {
+      const before = { [stored]: "old", "map_info.xml": "old" };
+      const app = setup(before);
+
+      await load[how](app, [
+        ["map_info.xml", "new"],
+        [name, ""],
+      ]);
+
+      expect(await app.contents()).toEqual(before);
+      expect(app.processor.processed).toEqual([]);
+      expect(app.updates).toEqual([]);
+      expect(app.dialog).toMatchObject({
+        isOpen: true,
+        state: "error",
+        error: `Failed to load ${name}: the file is empty`,
+      });
+    });
+
+    it("accepts an empty file that is not a map file", async () => {
+      const app = setup();
+
+      await load[how](app, [
+        ["main.ttw", ""],
+        ["prefabs.xml", "x"],
+      ]);
+
+      expect(await app.contents()).toEqual({ "prefabs.xml": "x" });
+      expect(app.dialog.isOpen).toBe(false);
+    });
+
+    it("accepts an empty splat file that its processed version replaces", async () => {
+      const app = setup();
+
+      await load[how](app, [
+        ["splat3.png", ""],
+        ["splat3_processed.png", "new"],
+      ]);
+
+      expect(await app.contents()).toEqual({ "splat3.png": "processed new" });
+      expect(app.dialog.isOpen).toBe(false);
+    });
+  });
+
+  it("keeps the selected bundled map, which is still the stored one", async () => {
+    const app = setup();
+
+    await load.picked(app, [["prefabs.xml", ""]]);
+    expect(app.clearedSelections()).toBe(0);
+
+    await load.picked(app, [["prefabs.xml", "new"]]);
+    expect(app.clearedSelections()).toBe(1);
+  });
+});
+
 describe("FileHandler: splat files", () => {
   it.each(["splat3", "splat4"])(
     "uses %s_processed.png when both versions are loaded",
@@ -754,6 +565,104 @@ describe("FileHandler: clearing the map", () => {
     expect(app.announcedMapNames).toEqual([""]);
     expect(app.dialog.openCount).toBe(0);
     expect(errors).toEqual([]);
+  });
+});
+
+describe("FileHandler: the workspace lock", () => {
+  type App = ReturnType<typeof setup>;
+  /** What a draw that is requested now would see once it may read. */
+  const contentsForDraw = (app: App) =>
+    withWorkspaceLock("shared", () => app.contents());
+  const isProcessing = (app: App) =>
+    vi.waitFor(() => {
+      expect(app.dialog.isOpen).toBe(true);
+    });
+
+  it("keeps a draw waiting until every file is stored", async () => {
+    const app = setup({ "map_info.xml": "old" });
+    const gate = Promise.withResolvers<undefined>();
+    app.processor.gate = gate.promise;
+
+    app.pick(["map_info.xml", "biomes.png", "prefabs.xml"].map((n) => file(n)));
+    await vi.waitFor(async () => {
+      expect(await app.contents()).toEqual({ "map_info.xml": "map_info.xml" });
+    });
+    const seen = contentsForDraw(app);
+    gate.resolve(undefined);
+
+    expect(await seen).toEqual({
+      "map_info.xml": "map_info.xml",
+      "biomes.png": "processed biomes.png",
+      "prefabs.xml": "prefabs.xml",
+    });
+  });
+
+  it.each([
+    [
+      "loading",
+      (app: App) => {
+        app.pick([file("prefabs.xml")]);
+      },
+      { "prefabs.xml": "prefabs.xml" },
+    ],
+    [
+      "clearing",
+      (app: App) => {
+        app.clickClear();
+      },
+      {},
+    ],
+  ])("waits for a draw before %s", async (_, start, after) => {
+    const app = setup({ "prefabs.xml": "old" });
+
+    await withWorkspaceLock("shared", async () => {
+      start(app);
+      await vi.waitFor(async () => {
+        const { pending } = await navigator.locks.query();
+        expect(pending).toHaveLength(1);
+      });
+      expect(await app.contents()).toEqual({ "prefabs.xml": "old" });
+    });
+    await app.nextUpdate();
+
+    expect(await app.contents()).toEqual(after);
+  });
+
+  it.each([
+    ["succeeds", []],
+    ["fails halfway", ["biomes.png"]],
+  ])(
+    "lets the listeners read the files after a load that %s",
+    async (_, failing) => {
+      const app = setup();
+      app.processor.failing = new Set(failing);
+      const seen: string[][] = [];
+      app.handler.addListener(async () => {
+        seen.push(Object.keys(await contentsForDraw(app)));
+      });
+
+      app.pick([file("prefabs.xml"), file("biomes.png")]);
+      await isProcessing(app);
+      await vi.waitFor(() => {
+        expect(app.handler.isProcessing).toBe(false);
+      });
+
+      expect(seen).toEqual([
+        failing.length > 0 ? ["prefabs.xml"] : ["prefabs.xml", "biomes.png"],
+      ]);
+    },
+  );
+
+  it("can load again after a load that stored nothing", async () => {
+    const app = setup();
+    app.processor.failing.add("biomes.png");
+    await expect(app.drop([fileEntry("biomes.png")])).rejects.toThrow();
+
+    await app.drop([fileEntry("prefabs.xml")]);
+
+    expect(await contentsForDraw(app)).toEqual({
+      "prefabs.xml": "prefabs.xml",
+    });
   });
 });
 
