@@ -530,3 +530,87 @@ base(
     await expect(page.locator("#dialog")).toBeHidden();
   },
 );
+
+// WHY: `base` because the shared fixture fails a test on console errors, and a failed load logs one.
+base(
+  "keeps the map name if a failure changes no file",
+  async ({ page }, testInfo) => {
+    const createFolder = async (
+      name: string,
+      files: Record<string, string>,
+    ) => {
+      const folder = testInfo.outputPath(name);
+      await mkdir(folder);
+      for (const [file, text] of Object.entries(files)) {
+        await writeFile(`${folder}/${file}`, text);
+      }
+      return folder;
+    };
+    const mapA = await createFolder("Map A", { "prefabs.xml": PREFABS_XML });
+    const broken = await createFolder("Broken", { "biomes.png": "junk" });
+    const empty = await createFolder("Empty", {
+      "map_info.xml": "<MapInfo></MapInfo>",
+      "prefabs.xml": "",
+    });
+    const { select, dialog } = await openPageWithTinyMaps(page, () =>
+      Promise.resolve(500),
+    );
+    const mapName = page.locator("#map-name");
+    const files = page.locator("#files");
+    const drop = async (folder: string) => {
+      const drag = await startDrag(page, [folder]);
+      await drag("dragEnter");
+      await drag("dragOver");
+      await drag("drop");
+    };
+    await files.setInputFiles(mapA);
+    await expect(page.locator("#prefabs-list li")).toHaveCount(1);
+    await expect(dialog).toBeHidden();
+    const stored = await storedSizes(page);
+    // WHY: the name must also change at once, before the failure takes it back.
+    await page.evaluate(() => {
+      document.querySelector("#map-name")?.addEventListener("input", (e) => {
+        const { value } = e.target as HTMLInputElement;
+        document.title += `[${value}]`;
+      });
+    });
+
+    const failures: [string, RegExp, () => Promise<unknown>][] = [
+      ["Broken", /biomes\.png: wrong PNG/, () => files.setInputFiles(broken)],
+      ["Empty", /prefabs\.xml: .* empty/, () => files.setInputFiles(empty)],
+      ["Broken", /biomes\.png: wrong PNG/, () => drop(broken)],
+      ["Empty", /prefabs\.xml: .* empty/, () => drop(empty)],
+      ["Navezgane", /map_info\.xml/, () => select.press("n")],
+      [
+        "",
+        /Failed to remove prefabs\.xml/,
+        async () => {
+          // WHY: the browser does not remove a file that has an open writable.
+          await page.evaluate(async () => {
+            const root = await navigator.storage.getDirectory();
+            const workspace = await root.getDirectoryHandle("workspace");
+            const file = await workspace.getFileHandle("prefabs.xml");
+            Object.assign(window, { writable: await file.createWritable() });
+          });
+          await page.locator("#clear-map").click();
+        },
+      ],
+    ];
+    for (const [attempted, error, fail] of failures) {
+      await page.evaluate(() => {
+        document.title = "";
+      });
+      await fail();
+      await expect(page.locator("#error-message")).toHaveText(error);
+      await expect(page).toHaveTitle(`[${attempted}][Map A]`);
+      await expect(mapName).toHaveValue("Map A");
+      // WHY: Chromium also lists a swap file while a writable is open.
+      expect(await storedSizes(page)).toMatchObject(stored);
+      await dialog.getByRole("button", { name: "Close" }).click();
+    }
+
+    await page.reload();
+    await expect(mapName).toHaveValue("Map A");
+    await expect(page.locator("#prefabs-list li")).toHaveCount(1);
+  },
+);

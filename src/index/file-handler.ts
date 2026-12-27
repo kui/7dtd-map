@@ -79,6 +79,8 @@ export class FileHandler {
   #depletedFileHandler = new DepletedFileHandler();
   #listeners = new events.ListenerManager<EventMessage>();
   #processing = false;
+  /** Whether the current task has stored or removed a map file. */
+  #workspaceChanged = false;
 
   constructor(
     doms: Doms,
@@ -151,10 +153,13 @@ export class FileHandler {
       throw new Error("Already processing");
     }
     this.#processing = true;
+    this.#workspaceChanged = false;
+    const earlierMapName = this.#doms.mapName.value;
     try {
       await task();
       this.#dialogHandler.close();
     } catch (e) {
+      if (!this.#workspaceChanged) this.#restoreMapName(earlierMapName);
       this.#dialogHandler.showError(errorMessage(e));
       throw e;
     } finally {
@@ -278,7 +283,12 @@ export class FileHandler {
       }
 
       try {
+        // WHY: removing a file that does not exist succeeds but changes nothing.
+        const changes =
+          !("remove" in resource) ||
+          (await workspace.list()).has(resource.name);
         processedNames.push(await this.#store(resource, workspace));
+        if (changes) this.#workspaceChanged = true;
         this.#updateSplatWarning(resource);
       } catch (e) {
         const action = "remove" in resource ? "remove" : "load";
@@ -337,6 +347,10 @@ export class FileHandler {
     message: FileProcessorInputMessage,
   ): Promise<FileProcessorOutputMessage> {
     return runOneshotWorker(this.#processorFactory(), message);
+  }
+
+  #restoreMapName(name: string) {
+    if (this.#doms.mapName.value !== name) this.#setMapName(name);
   }
 
   #setMapName(name: string) {

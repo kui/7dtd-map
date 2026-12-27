@@ -281,3 +281,16 @@ export function directoryEntry(
     },
   } as unknown as FileSystemEntry;
 }
+
+export function unreadableDirectoryEntry(name: string): FileSystemEntry {
+  return {
+    name,
+    isFile: false,
+    isDirectory: true,
+    createReader: () => ({
+      readEntries: (_: unknown, reject: (e: unknown) => void) => {
+        reject(new DOMException("folder is gone", "NotFoundError"));
+      },
+    }),
+  } as unknown as FileSystemEntry;
+}
