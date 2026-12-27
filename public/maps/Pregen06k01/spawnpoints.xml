@@ -1,0 +1,23 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<spawnpoints>
+  <spawnpoint position="-191,42.11103,362" rotation="0,60,0" />
+  <spawnpoint position="754,39.05927,773" rotation="0,84,0" />
+  <spawnpoint position="813,40.01739,752" rotation="0,88,0" />
+  <spawnpoint position="378,40.56377,-137" rotation="0,90,0" />
+  <spawnpoint position="413,40.96664,-77" rotation="0,151,0" />
+  <spawnpoint position="826,43.17196,-1047" rotation="0,318,0" />
+  <spawnpoint position="783,44.62403,-1097" rotation="0,304,0" />
+  <spawnpoint position="833,41.10163,153" rotation="0,222,0" />
+  <spawnpoint position="892,40.97345,179" rotation="0,174,0" />
+  <spawnpoint position="953,40.42579,153" rotation="0,261,0" />
+  <spawnpoint position="863,42.43681,453" rotation="0,129,0" />
+  <spawnpoint position="-294,45.21269,-977" rotation="0,295,0" />
+  <spawnpoint position="-43,54.24694,1273" rotation="0,155,0" />
+  <spawnpoint position="-58,79.96616,1213" rotation="0,7,0" />
+  <spawnpoint position="-607,43.97042,1093" rotation="0,338,0" />
+  <spawnpoint position="-547,47.36753,1092" rotation="0,31,0" />
+  <spawnpoint position="1123,43.17502,-94" rotation="0,15,0" />
+  <spawnpoint position="233,42.27936,-1186" rotation="0,81,0" />
+  <spawnpoint position="293,42.78289,-1171" rotation="0,30,0" />
+  <spawnpoint position="-77,48.50075,-597" rotation="0,7,0" />
+</spawnpoints>

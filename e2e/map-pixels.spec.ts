@@ -1,4 +1,4 @@
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { expect, type Page, type TestInfo } from "@playwright/test";
 import { encode } from "fast-png";
@@ -39,6 +39,7 @@ const TILE_COLOR: Rgb = [255, 128, 0];
 const WHITE: Rgb = [255, 255, 255];
 const BLACK: Rgb = [0, 0, 0];
 const RED: Rgb = [255, 0, 0];
+const SPAWN_BLUE: Rgb = [30, 107, 255];
 
 // WHY: made-up prefabs, so that the pixels do not move when a game update resizes a real one.
 const STATIC_TABLES = {
@@ -83,13 +84,14 @@ function flatLayer(name: LayerName, firstBand: number): Uint8Array {
 interface MapOptions {
   layers?: LayerName[];
   prefabsXml?: string;
+  spawnPointsXml?: string;
   settings?: Record<string, number>;
 }
 
 async function openMap(
   page: Page,
   testInfo: TestInfo,
-  { layers = LAYERS, prefabsXml, settings = {} }: MapOptions,
+  { layers = LAYERS, prefabsXml, spawnPointsXml, settings = {} }: MapOptions,
 ) {
   for (const [name, json] of Object.entries(STATIC_TABLES)) {
     await page.route(`**/${name}`, (route) => route.fulfill({ json }));
@@ -108,6 +110,9 @@ async function openMap(
     );
   }
   if (prefabsXml) await writeFile(join(dir, "prefabs.xml"), prefabsXml);
+  if (spawnPointsXml) {
+    await writeFile(join(dir, "spawnpoints.xml"), spawnPointsXml);
+  }
 
   await page.goto("/index.html");
   await page.locator("summary", { hasText: "Layers" }).click();
@@ -300,6 +305,58 @@ test.describe("pixels of the 2D map", () => {
       page,
       [...signs, ...unsigned].map((p) => [p, dimmed]),
     );
+  });
+
+  test("draws spawn points above the signs, in one size at every scale", async ({
+    page,
+  }, testInfo) => {
+    await openMap(page, testInfo, {
+      layers: ["biomes"],
+      prefabsXml: PREFABS_XML,
+      spawnPointsXml: `<spawnpoints>
+        <spawnpoint position="-200,40.5,-100" rotation="0,51,0" />
+        <spawnpoint position="-240,40.5,120" rotation="0,51,0" />
+      </spawnpoints>`,
+      settings: { "prefab-footprint-alpha": 0, "prefab-sign-size": 40 },
+    });
+    const pixels = ([x, y]: Point, color: Rgb): [Point, Rgb][] => [
+      [[x, y], color],
+      [[x + 2, y], color],
+      [[x, y - 2], color],
+      [[x + 7, y], biomes],
+      [[x, y - 7], biomes],
+    ];
+    const [x, y]: Point = [60, 170];
+    await expectPixels(page, [...pixels([x, y], biomes), [center(POI), RED]]);
+
+    await set(page, { "spawn-point-alpha": 1 });
+    await expectPixels(page, [
+      ...pixels([x, y], SPAWN_BLUE),
+      [center(POI), SPAWN_BLUE],
+    ]);
+
+    await set(page, { "spawn-point-alpha": 0.4 });
+    await expectPixels(page, pixels([x, y], mix(SPAWN_BLUE, 0.4, biomes)));
+
+    await set(page, { "spawn-point-alpha": 1, scale: 1 });
+    await expectPixels(page, pixels([x * 2, y * 2], SPAWN_BLUE));
+
+    await page.reload();
+    const map = page.locator("#map");
+    await expect(map).toHaveJSProperty("width", MAP_WIDTH, SLOW);
+    await expectPixels(page, pixels([x * 2, y * 2], SPAWN_BLUE));
+
+    await page.locator("#clear-map").click();
+    await expect(map).toHaveJSProperty("width", 1, SLOW);
+    const dir = testInfo.outputPath("small-map");
+    await rm(join(dir, "spawnpoints.xml"));
+    await page.locator("#files").setInputFiles(dir);
+    await expect(map).toHaveJSProperty("width", MAP_WIDTH, SLOW);
+    await expect(page.locator("#dialog")).toBeHidden(SLOW);
+    await expectPixels(page, pixels([x * 2, y * 2], biomes));
+
+    await page.locator("#reset-remembered").click();
+    await expect(page.locator("#spawn-point-alpha")).toHaveValue("0");
   });
 
   test("plants the flag with the foot of its pole on the clicked point", async ({

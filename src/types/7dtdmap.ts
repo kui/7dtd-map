@@ -105,6 +105,12 @@ export interface ThreePlaneSize {
 
 export type Direction = "N" | "NE" | "E" | "SE" | "S" | "SW" | "W" | "NW";
 
+/** A player start position from `spawnpoints.xml`. */
+export interface SpawnPoint {
+  x: number;
+  z: number;
+}
+
 export type GameCoords =
   | {
       type: "game";

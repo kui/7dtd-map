@@ -13,6 +13,7 @@ const RESET_KEYS: readonly string[] = [
   "splat4Alpha",
   "radAlpha",
   "prefabFootprintAlpha",
+  "spawnPointAlpha",
   "brightness",
   "scale",
   "prefabSignPixelSize",

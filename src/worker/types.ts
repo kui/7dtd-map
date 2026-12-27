@@ -31,6 +31,8 @@ export type MapRendererInputMessage = Partial<
     | "prefabFootprintAlpha"
     | "filteredPrefabs"
     | "allPrefabs"
+    | "spawnPoints"
+    | "spawnPointAlpha"
     | "markerCoords"
     | "invalidate"
   >

@@ -45,6 +45,10 @@ const FILE_PROCESS_RULES = {
     name: "prefabs.xml",
     process: copy,
   },
+  "spawnpoints.xml": {
+    name: "spawnpoints.xml",
+    process: copy,
+  },
   "dtm.raw": {
     name: "dtm_block.raw.gz",
     process: (i: ReadableStream<Uint8Array>, o: WritableStream<Uint8Array>) =>

@@ -6,6 +6,7 @@ import type {
   Prefab,
   PrefabDensityScores,
   PrefabMeshSizes,
+  SpawnPoint,
 } from "../../types/7dtdmap.ts";
 import { throttledInvoker } from "../../lib/throttled-invoker.ts";
 import { gameMapSize } from "../../lib/utils.ts";
@@ -27,6 +28,12 @@ import {
   footprintOutlineRect,
   footprintOutlineWidth,
 } from "./footprint-outline.ts";
+
+/** In output pixels, independent of the map scale. */
+const SPAWN_POINT_RADIUS = 4;
+const SPAWN_POINT_OUTLINE_WIDTH = 1.5;
+const SPAWN_POINT_COLOR = "#1e6bff";
+const SPAWN_POINT_OUTLINE_COLOR = "#ffffff";
 
 export default class MapRenderer {
   brightness = "100%";
@@ -56,6 +63,8 @@ export default class MapRenderer {
   splat3Alpha = 1;
   splat4Alpha = 1;
   radAlpha = 1;
+  spawnPoints: SpawnPoint[] = [];
+  spawnPointAlpha = 1;
 
   canvas: OffscreenCanvas;
   /**
@@ -173,6 +182,10 @@ export default class MapRenderer {
     if (this.prefabSignAlpha > 0) {
       context.globalAlpha = this.prefabSignAlpha;
       this.#drawPrefabSigns(context, width, height, meshSizes);
+    }
+    if (this.spawnPointAlpha > 0) {
+      context.globalAlpha = this.spawnPointAlpha;
+      this.#drawSpawnPoints(context, width, height);
     }
     if (this.markerCoords) {
       context.globalAlpha = 1;
@@ -439,6 +452,32 @@ export default class MapRenderer {
       );
     }
 
+    context.restore();
+  }
+
+  #drawSpawnPoints(
+    context: OffscreenCanvasRenderingContext2D,
+    width: number,
+    height: number,
+  ) {
+    context.save();
+    context.resetTransform();
+    context.fillStyle = SPAWN_POINT_COLOR;
+    context.strokeStyle = SPAWN_POINT_OUTLINE_COLOR;
+    context.lineWidth = SPAWN_POINT_OUTLINE_WIDTH;
+    for (const { x, z } of this.spawnPoints) {
+      // WHY: one path per point, so that the outline still separates points that overlap.
+      context.beginPath();
+      context.arc(
+        (width / 2 + x) * this.scale,
+        (height / 2 - z) * this.scale,
+        SPAWN_POINT_RADIUS,
+        0,
+        2 * Math.PI,
+      );
+      context.fill();
+      context.stroke();
+    }
     context.restore();
   }
 

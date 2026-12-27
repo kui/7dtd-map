@@ -3,6 +3,7 @@ import type { PrefabsHandler } from "./prefabs-handler.ts";
 import type { MarkerStore } from "./marker-store.ts";
 import type { FileHandler } from "./file-handler.ts";
 import type { Prefab } from "../types/7dtdmap.ts";
+import { loadSpawnPointsXml } from "../lib/spawn-points.ts";
 import { isOneOf } from "../../lib/type-guards.ts";
 
 interface Doms {
@@ -19,6 +20,7 @@ interface Doms {
   prefabSignSize: HTMLInputElement;
   prefabSignAlpha: HTMLInputElement;
   prefabFootprintAlpha: HTMLInputElement;
+  spawnPointAlpha: HTMLInputElement;
   brightness: HTMLInputElement;
   scale: HTMLInputElement;
 }
@@ -60,6 +62,7 @@ export class MapCanvasHandler {
         prefabSignSize: doms.prefabSignSize.valueAsNumber,
         prefabSignAlpha: doms.prefabSignAlpha.valueAsNumber,
         prefabFootprintAlpha: doms.prefabFootprintAlpha.valueAsNumber,
+        spawnPointAlpha: doms.spawnPointAlpha.valueAsNumber,
         scale: doms.scale.valueAsNumber,
       },
       [canvas, compositeCanvas],
@@ -71,6 +74,11 @@ export class MapCanvasHandler {
       });
     });
 
+    doms.spawnPointAlpha.addEventListener("input", () => {
+      worker.postMessage({
+        spawnPointAlpha: doms.spawnPointAlpha.valueAsNumber,
+      });
+    });
     doms.biomesAlpha.addEventListener("input", () => {
       worker.postMessage({ biomesAlpha: doms.biomesAlpha.valueAsNumber });
     });
@@ -127,6 +135,10 @@ export class MapCanvasHandler {
       const invalidate = fileNames.filter((n) => isOneOf(DEPENDENT_FILES, n));
       if (invalidate.length === 0) return;
       worker.postMessage({ invalidate });
+    });
+    fileHandler.addListener(async (fileNames) => {
+      if (!fileNames.includes("spawnpoints.xml")) return;
+      worker.postMessage({ spawnPoints: await loadSpawnPointsXml() });
     });
   }
 }

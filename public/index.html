@@ -250,6 +250,30 @@
                   </td>
                 </tr>
                 <tr>
+                  <th title="Player spawn points">
+                    <label for="spawn-point-alpha">🔵 spawnpoints.xml</label>
+                  </th>
+                  <td>
+                    <output
+                      class="alpha-output"
+                      data-sync-for="spawn-point-alpha"
+                      >0.0</output
+                    >
+                  </td>
+                  <td>
+                    <input
+                      id="spawn-point-alpha"
+                      type="range"
+                      title="Alpha spawn points"
+                      value="0"
+                      step="0.1"
+                      min="0"
+                      max="1"
+                      data-remember="spawnPointAlpha"
+                    />
+                  </td>
+                </tr>
+                <tr>
                   <th><label for="brightness">🔆 Brightness</label></th>
                   <td>
                     <output class="percentage-output" data-sync-for="brightness"
@@ -662,6 +686,7 @@
           <li>🌊 splat4_processed.png / splat4.png</li>
           <li>☢️ radiation.png</li>
           <li>🏘️ prefabs.xml</li>
+          <li>🔵 spawnpoints.xml</li>
           <li>⛰️ dtm.raw</li>
         </ul>
         <input

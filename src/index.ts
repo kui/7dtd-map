@@ -210,6 +210,7 @@ function main() {
         "prefab-footprint-alpha",
         HTMLInputElement,
       ),
+      spawnPointAlpha: component("spawn-point-alpha", HTMLInputElement),
       brightness: component("brightness", HTMLInputElement),
       scale: component("scale", HTMLInputElement),
     },

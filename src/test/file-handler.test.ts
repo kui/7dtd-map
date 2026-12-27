@@ -288,6 +288,7 @@ const WORLD_FILES = [
   "splat4_processed.png",
   "radiation.png",
   "prefabs.xml",
+  "spawnpoints.xml",
   "dtm.raw",
 ];
 const LOADED_WORLD = {
@@ -297,6 +298,7 @@ const LOADED_WORLD = {
   "splat4.png": "processed splat4_processed.png",
   "radiation.png": "processed radiation.png",
   "prefabs.xml": "prefabs.xml",
+  "spawnpoints.xml": "spawnpoints.xml",
   "dtm_block.raw.gz": "processed dtm.raw",
 };
 
