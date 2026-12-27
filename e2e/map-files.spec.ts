@@ -274,6 +274,43 @@ base("a file that fails to load changes nothing", async ({ page }) => {
   await expect(page.locator("body")).toHaveClass(/\buse-splat3-png\b/);
 });
 
+// WHY: `base` because the shared fixture fails a test on console errors, and a failed load logs one.
+base("an empty file does not replace the stored one", async ({ page }) => {
+  await page.goto("/index.html");
+  await page.locator("#files").evaluate((input: HTMLInputElement) => {
+    input.webkitdirectory = false;
+  });
+  const dialog = page.locator("#dialog");
+  const pick = (files: Record<string, Buffer>) =>
+    page.locator("#files").setInputFiles(
+      Object.entries(files).map(([name, buffer]) => ({
+        name,
+        mimeType: "",
+        buffer,
+      })),
+    );
+  await pick({
+    "prefabs.xml": Buffer.from(PREFABS_XML),
+    "dtm.raw": Buffer.alloc(16 * 16 * 2),
+  });
+  await expect(page.locator("#prefabs-list li")).toHaveCount(1);
+  await expect(dialog).toBeHidden();
+  const stored = await storedSizes(page);
+  expect(Object.keys(stored).toSorted()).toEqual([
+    "dtm_block.raw.gz",
+    "prefabs.xml",
+  ]);
+
+  for (const name of ["prefabs.xml", "dtm.raw"]) {
+    await pick({ "biomes.png": png(16), [name]: Buffer.alloc(0) });
+    await expect(page.locator("#error-message")).toHaveText(
+      `Failed to load ${name}: the file is empty`,
+    );
+    expect(await storedSizes(page)).toEqual(stored);
+    await dialog.getByRole("button", { name: "Close" }).click();
+  }
+});
+
 base(
   "loads a corrected file that is picked again",
   async ({ page }, testInfo) => {

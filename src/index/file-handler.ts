@@ -163,6 +163,7 @@ export class FileHandler {
   }
 
   async #pushFiles(files: File[]) {
+    rejectEmptyFiles(files);
     this.#bundledMapHandler.clearSelection();
     await this.#process(
       files.flatMap((file) => {
@@ -332,6 +333,16 @@ function resourceError(action: "load" | "remove", name: string, e: unknown) {
   return new Error(`Failed to ${action} ${name}: ${errorMessage(e)}`, {
     cause: e,
   });
+}
+
+/** Files that the load would not use may be empty. */
+function rejectEmptyFiles(files: File[]) {
+  const names = files.map(({ name }) => name);
+  for (const { name, size } of files) {
+    if (size > 0 || !isLoadable(name)) continue;
+    if (hasPreferWorldFileNameIn(name, names)) continue;
+    throw resourceError("load", name, new Error("the file is empty"));
+  }
 }
 
 function isLoadable(name: string): boolean {

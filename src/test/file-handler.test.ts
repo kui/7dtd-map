@@ -151,6 +151,7 @@ function setup(
   const mapNameInput = Object.assign(new EventTarget(), { value: "" });
   // WHY: other handlers learn the new name from the input event, not from the value.
   const announcedMapNames: string[] = [];
+  let clearedSelections = 0;
   mapNameInput.addEventListener("input", () => {
     announcedMapNames.push(mapNameInput.value);
   });
@@ -177,7 +178,9 @@ function setup(
       addListener: (fn: typeof selectBundled) => {
         selectBundled = fn;
       },
-      clearSelection: () => {},
+      clearSelection: () => {
+        clearedSelections++;
+      },
     } as unknown as BundledMapHandler,
     openWorkspace?.(workspace) ?? Promise.resolve(workspace),
   );
@@ -194,6 +197,7 @@ function setup(
     updates,
     announcedMapNames,
     mapNameInput,
+    clearedSelections: () => clearedSelections,
     pick(files: File[]) {
       filesInput.files = files;
       filesInput.dispatchEvent(new Event("change"));
@@ -229,8 +233,8 @@ function setup(
   };
 }
 
-function file(name: string, directory?: string): File {
-  const f = new File([name], name);
+function file(name: string, directory?: string, content = name): File {
+  const f = new File([content], name);
   Object.defineProperty(f, "webkitRelativePath", {
     value: directory ? `${directory}/${name}` : "",
   });
@@ -578,6 +582,88 @@ describe("FileHandler: drag and drop", () => {
       "map_info.xml": "map_info.xml",
     });
     expect(app.announcedMapNames).toEqual([]);
+  });
+});
+
+describe("FileHandler: empty files", () => {
+  const load = {
+    picked: async (
+      app: ReturnType<typeof setup>,
+      contents: [string, string][],
+    ) => {
+      app.pick(contents.map(([name, text]) => file(name, "", text)));
+      await vi.waitFor(() => {
+        expect(app.handler.isProcessing).toBe(false);
+      });
+    },
+    dropped: async (
+      app: ReturnType<typeof setup>,
+      contents: [string, string][],
+    ) => {
+      await app
+        .drop(contents.map(([name, text]) => fileEntry(name, text)))
+        .catch(() => {});
+    },
+  };
+
+  describe.each(["picked", "dropped"] as const)("%s", (how) => {
+    it.each([
+      ["prefabs.xml", "prefabs.xml"],
+      ["biomes.png", "biomes.png"],
+      ["dtm.raw", "dtm_block.raw.gz"],
+      ["splat3_processed.png", "splat3.png"],
+    ])("refuses an empty %s and stores nothing", async (name, stored) => {
+      const before = { [stored]: "old", "map_info.xml": "old" };
+      const app = setup(before);
+
+      await load[how](app, [
+        ["map_info.xml", "new"],
+        [name, ""],
+      ]);
+
+      expect(await app.contents()).toEqual(before);
+      expect(app.processor.processed).toEqual([]);
+      expect(app.updates).toEqual([]);
+      expect(app.dialog).toMatchObject({
+        isOpen: true,
+        state: "error",
+        error: `Failed to load ${name}: the file is empty`,
+      });
+    });
+
+    it("accepts an empty file that is not a map file", async () => {
+      const app = setup();
+
+      await load[how](app, [
+        ["main.ttw", ""],
+        ["prefabs.xml", "x"],
+      ]);
+
+      expect(await app.contents()).toEqual({ "prefabs.xml": "x" });
+      expect(app.dialog.isOpen).toBe(false);
+    });
+
+    it("accepts an empty splat file that its processed version replaces", async () => {
+      const app = setup();
+
+      await load[how](app, [
+        ["splat3.png", ""],
+        ["splat3_processed.png", "new"],
+      ]);
+
+      expect(await app.contents()).toEqual({ "splat3.png": "processed new" });
+      expect(app.dialog.isOpen).toBe(false);
+    });
+  });
+
+  it("keeps the selected bundled map, which is still the stored one", async () => {
+    const app = setup();
+
+    await load.picked(app, [["prefabs.xml", ""]]);
+    expect(app.clearedSelections()).toBe(0);
+
+    await load.picked(app, [["prefabs.xml", "new"]]);
+    expect(app.clearedSelections()).toBe(1);
   });
 });
 
