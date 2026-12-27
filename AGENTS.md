@@ -47,6 +47,16 @@ where possible: prefer leaning on mise or Node over adding another one.
   do not report their absence in reviews or issues. This does not cover map
   files the user imports, or a failed request that breaks later operations.
 
+## The Map Name Is Only a Label
+
+The map name on the 2D map page is the name of the map the user chose last. It
+is used only for display and for the file name of the saved PNG. It may differ
+from the stored files, for example after a load that fails, stores nothing, or
+is interrupted by a reload, or when several tabs are open. Do not add code to
+keep them in sync, and do not report a mismatch in reviews or issues. This does
+not cover stored map files that are lost, or that do not match what the map
+shows.
+
 ## Frozen Snapshots in `public/old/`
 
 `public/old/<version>/` (e.g. `a20/`, `v2.6/`) are frozen, self-contained
