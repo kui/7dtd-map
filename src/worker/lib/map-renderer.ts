@@ -64,7 +64,7 @@ export default class MapRenderer {
   splat4Alpha = 1;
   radAlpha = 1;
   spawnPoints: SpawnPoint[] = [];
-  spawnPointAlpha = 1;
+  spawnPointAlpha = 0;
 
   canvas: OffscreenCanvas;
   /**

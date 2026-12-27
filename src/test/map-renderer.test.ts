@@ -98,7 +98,6 @@ test("outlines all white footprints in one stroke beneath every fill", async () 
   );
   renderer.scale = 0.5;
   renderer.prefabSignAlpha = 0;
-  renderer.spawnPointAlpha = 0;
   renderer.allPrefabs = [
     prefab("cabin", 100, 200),
     prefab("trader_joe", 0, 0),
@@ -139,7 +138,6 @@ test("fills a footprint with its district colour at half opacity", async () => {
     () => Promise.resolve({ commercial: "#0a80ff" }),
   );
   renderer.prefabSignAlpha = 0;
-  renderer.spawnPointAlpha = 0;
   renderer.allPrefabs = [
     prefab("rwg_tile_commercial_01", 0, 0),
     prefab("cabin", 10, 10),

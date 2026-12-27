@@ -79,6 +79,7 @@ export class MapCanvasHandler {
         spawnPointAlpha: doms.spawnPointAlpha.valueAsNumber,
       });
     });
+
     doms.biomesAlpha.addEventListener("input", () => {
       worker.postMessage({ biomesAlpha: doms.biomesAlpha.valueAsNumber });
     });

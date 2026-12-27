@@ -72,6 +72,14 @@ const TILE_ONLY: Point = [310, 180];
 const DRIVEWAY: Point = [120, 160];
 const UNKNOWN_SIZE_POI: Point = [260, 45];
 
+const SPAWN_POINTS_XML = `<spawnpoints>
+  <spawnpoint position="-200,40.5,-100" rotation="0,51,0" />
+  <spawnpoint position="-240,40.5,120" rotation="0,51,0" />
+</spawnpoints>`;
+
+/** Canvas position of the first spawn point above. The second is on `POI`. */
+const SPAWN_POINT: Point = [60, 170];
+
 function flatLayer(name: LayerName, firstBand: number): Uint8Array {
   const data = new Uint8Array(MAP_WIDTH * MAP_HEIGHT * 4);
   for (let i = 0; i < data.length; i += 4) {
@@ -307,54 +315,80 @@ test.describe("pixels of the 2D map", () => {
     );
   });
 
+  /** On a map that shows only its biomes layer around `[x, y]`. */
+  const spawnPointPixels = (
+    [x, y]: Point,
+    color: Rgb = SPAWN_BLUE,
+  ): [Point, Rgb][] => [
+    [[x, y], color],
+    [[x + 2, y], color],
+    [[x, y - 2], color],
+    [[x + 7, y], biomes],
+    [[x, y - 7], biomes],
+  ];
+
   test("draws spawn points above the signs, in one size at every scale", async ({
     page,
   }, testInfo) => {
     await openMap(page, testInfo, {
       layers: ["biomes"],
       prefabsXml: PREFABS_XML,
-      spawnPointsXml: `<spawnpoints>
-        <spawnpoint position="-200,40.5,-100" rotation="0,51,0" />
-        <spawnpoint position="-240,40.5,120" rotation="0,51,0" />
-      </spawnpoints>`,
+      spawnPointsXml: SPAWN_POINTS_XML,
       settings: { "prefab-footprint-alpha": 0, "prefab-sign-size": 40 },
     });
-    const pixels = ([x, y]: Point, color: Rgb): [Point, Rgb][] => [
-      [[x, y], color],
-      [[x + 2, y], color],
-      [[x, y - 2], color],
-      [[x + 7, y], biomes],
-      [[x, y - 7], biomes],
-    ];
-    const [x, y]: Point = [60, 170];
-    await expectPixels(page, [...pixels([x, y], biomes), [center(POI), RED]]);
+    await expectPixels(page, [
+      ...spawnPointPixels(SPAWN_POINT, biomes),
+      [center(POI), RED],
+    ]);
 
     await set(page, { "spawn-point-alpha": 1 });
     await expectPixels(page, [
-      ...pixels([x, y], SPAWN_BLUE),
+      ...spawnPointPixels(SPAWN_POINT),
       [center(POI), SPAWN_BLUE],
     ]);
 
     await set(page, { "spawn-point-alpha": 0.4 });
-    await expectPixels(page, pixels([x, y], mix(SPAWN_BLUE, 0.4, biomes)));
+    await expectPixels(
+      page,
+      spawnPointPixels(SPAWN_POINT, mix(SPAWN_BLUE, 0.4, biomes)),
+    );
 
     await set(page, { "spawn-point-alpha": 1, scale: 1 });
-    await expectPixels(page, pixels([x * 2, y * 2], SPAWN_BLUE));
+    const [x, y] = SPAWN_POINT;
+    await expectPixels(page, spawnPointPixels([x * 2, y * 2]));
+  });
+
+  test("keeps spawn points over a reload until the map is unloaded", async ({
+    page,
+  }, testInfo) => {
+    await openMap(page, testInfo, {
+      layers: ["biomes"],
+      spawnPointsXml: SPAWN_POINTS_XML,
+      settings: { "spawn-point-alpha": 1 },
+    });
+    await expectPixels(page, spawnPointPixels(SPAWN_POINT));
 
     await page.reload();
     const map = page.locator("#map");
-    await expect(map).toHaveJSProperty("width", MAP_WIDTH, SLOW);
-    await expectPixels(page, pixels([x * 2, y * 2], SPAWN_BLUE));
+    await expect(map).toHaveJSProperty("width", CANVAS_WIDTH, SLOW);
+    await expectPixels(page, spawnPointPixels(SPAWN_POINT));
 
     await page.locator("#clear-map").click();
     await expect(map).toHaveJSProperty("width", 1, SLOW);
     const dir = testInfo.outputPath("small-map");
     await rm(join(dir, "spawnpoints.xml"));
     await page.locator("#files").setInputFiles(dir);
-    await expect(map).toHaveJSProperty("width", MAP_WIDTH, SLOW);
+    await expect(map).toHaveJSProperty("width", CANVAS_WIDTH, SLOW);
     await expect(page.locator("#dialog")).toBeHidden(SLOW);
-    await expectPixels(page, pixels([x * 2, y * 2], biomes));
+    await expectPixels(page, spawnPointPixels(SPAWN_POINT, biomes));
+  });
 
+  test("hides spawn points when the display settings are reset", async ({
+    page,
+  }) => {
+    await page.goto("/index.html");
+    await page.locator("summary", { hasText: "Layers" }).click();
+    await set(page, { "spawn-point-alpha": 1 });
     await page.locator("#reset-remembered").click();
     await expect(page.locator("#spawn-point-alpha")).toHaveValue("0");
   });
