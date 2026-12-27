@@ -614,3 +614,34 @@ base(
     await expect(page.locator("#prefabs-list li")).toHaveCount(1);
   },
 );
+
+// WHY: `base` because the shared fixture fails a test on console errors, and a failed load logs one.
+base(
+  "a failed load keeps the map name that another tab has stored",
+  async ({ page, context }, testInfo) => {
+    const release = Promise.withResolvers<undefined>();
+    const { select } = await openPageWithTinyMaps(page, async () => {
+      await release.promise;
+      return 500;
+    });
+    const folder = testInfo.outputPath("My World");
+    await mkdir(folder);
+    await writeFile(`${folder}/prefabs.xml`, PREFABS_XML);
+    const other = await context.newPage();
+    await other.goto("/index.html");
+    const otherName = other.locator("#map-name");
+
+    await select.press("n");
+    await expect(page.locator("#map-name")).toHaveValue("Navezgane");
+    await other.locator("#files").setInputFiles(folder);
+    await expect(otherName).toHaveValue("My World");
+    release.resolve(undefined);
+
+    await expect(page.locator("#error-message")).toBeVisible();
+    await expect(page.locator("#map-name")).toHaveValue("");
+    await expect(other.locator("#prefabs-list li")).toHaveCount(1);
+    await other.reload();
+    await expect(otherName).toHaveValue("My World");
+    await expect(other.locator("#prefabs-list li")).toHaveCount(1);
+  },
+);

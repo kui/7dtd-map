@@ -567,6 +567,10 @@ describe("FileHandler: the map name after a failure", () => {
   /** An app that has loaded a folder "Map A" with only these files. */
   const loadedApp = async (...names: string[]) => {
     const app = setup();
+    // WHY: stands for remember-value.ts, which stores the name for all tabs.
+    app.mapNameInput.addEventListener("input", () => {
+      storedItems.set("mapName", app.mapNameInput.value);
+    });
     const files = names.map((n) => fileEntry(n));
     await app.drop([directoryEntry("Map A", files)]);
     return app;
@@ -647,6 +651,7 @@ describe("FileHandler: the map name after a failure", () => {
 
     expect(await app.contents()).toEqual({ "prefabs.xml": "prefabs.xml" });
     expect(app.announcedMapNames).toEqual(["Map A", attempted, "Map A"]);
+    expect(storedItems.get("mapName")).toBe("Map A");
   });
 
   it.each<Failure>([
@@ -689,12 +694,21 @@ describe("FileHandler: the map name after a failure", () => {
     expect(app.announcedMapNames).toEqual(["Map A", "Map B"]);
   });
 
-  it("is not announced again if the failed load had no name", async () => {
+  it.each<[string, (app: App) => unknown]>([
+    ["a named load", (app) => dropMapB(app, fileEntry("biomes.png"))],
+    ["a load without a name", (app) => app.drop([fileEntry("biomes.png")])],
+  ])("leaves the name that another tab stored during %s", async (_, fail) => {
     const app = await loadedApp("prefabs.xml");
+    const gate = Promise.withResolvers<undefined>();
+    app.processor.gate = gate.promise;
 
-    await expect(app.drop([fileEntry("biomes.png", "")])).rejects.toThrow();
+    const failed = runFailure(app, fail);
+    storedItems.set("mapName", "Map of another tab");
+    gate.resolve(undefined);
+    await failed;
 
-    expect(app.announcedMapNames).toEqual(["Map A"]);
+    expect(app.mapNameInput.value).toBe("Map A");
+    expect(storedItems.get("mapName")).toBe("Map of another tab");
   });
 });
 

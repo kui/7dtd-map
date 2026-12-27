@@ -24,6 +24,9 @@ import { errorMessage } from "../lib/errors.ts";
 import * as events from "../lib/events.ts";
 import { runOneshotWorker } from "../lib/oneshot-worker.ts";
 
+/** The `data-remember` of the map name input. */
+const MAP_NAME_KEY = "mapName";
+
 const PROCESS_REQUIRED_NAMES = [
   "biomes.png",
   "splat3.png",
@@ -350,7 +353,11 @@ export class FileHandler {
   }
 
   #restoreMapName(name: string) {
-    if (this.#doms.mapName.value !== name) this.#setMapName(name);
+    const { mapName } = this.#doms;
+    // WHY: tabs share the remembered name, and another one may have chosen a map since.
+    const isRemembered = localStorage.getItem(MAP_NAME_KEY) === mapName.value;
+    if (isRemembered) this.#setMapName(name);
+    else mapName.value = name;
   }
 
   #setMapName(name: string) {
