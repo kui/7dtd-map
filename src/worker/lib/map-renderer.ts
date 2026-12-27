@@ -346,6 +346,7 @@ export default class MapRenderer {
     const key = [
       width,
       height,
+      scale,
       brightness,
       biomesAlpha,
       splat3Alpha,

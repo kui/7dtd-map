@@ -368,6 +368,8 @@ function fullRenderer(change: Partial<MapRenderer> = {}) {
 test.each<Partial<MapRenderer>>([
   { brightness: "50%" },
   { scale: 0.1 },
+  // WHY: too small a change to resize the canvas.
+  { scale: 0.9999 },
   { biomesAlpha: 0 },
   { splat3Alpha: 0 },
   { splat4Alpha: 0 },
