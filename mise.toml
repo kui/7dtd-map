@@ -26,6 +26,7 @@ outputs = [
   "public/heavy-ballot-x-path.json",
   "public/triangular-flag.svg",
   "public/triangular-flag-path.json",
+  "public/hatching-chick-path.json",
 ]
 
 [tasks."build:favicon"]

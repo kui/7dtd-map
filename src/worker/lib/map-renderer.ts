@@ -3,6 +3,7 @@ import type {
   GameCoords,
   GameMapSize,
   GlyphMarker,
+  LayeredGlyphMarker,
   Prefab,
   PrefabDensityScores,
   PrefabMeshSizes,
@@ -13,7 +14,10 @@ import { gameMapSize } from "../../lib/utils.ts";
 import { CacheHolder } from "../../lib/cache-holder.ts";
 import * as storage from "../../lib/storage.ts";
 import * as mapFiles from "../../../lib/map-files.ts";
-import { buildGlyphSprite } from "../../lib/glyph-sprite.ts";
+import {
+  buildGlyphSprite,
+  buildLayeredGlyphSprite,
+} from "../../lib/glyph-sprite.ts";
 import {
   GLYPH_MARKER_FONT_SIZE,
   GLYPH_MARKER_VIEWPORT,
@@ -28,12 +32,6 @@ import {
   footprintOutlineRect,
   footprintOutlineWidth,
 } from "./footprint-outline.ts";
-
-/** In output pixels, independent of the map scale. */
-const SPAWN_POINT_RADIUS = 4;
-const SPAWN_POINT_OUTLINE_WIDTH = 1.5;
-const SPAWN_POINT_COLOR = "#1e6bff";
-const SPAWN_POINT_OUTLINE_COLOR = "#ffffff";
 
 export default class MapRenderer {
   brightness = "100%";
@@ -76,6 +74,7 @@ export default class MapRenderer {
   #signAnchor: GlyphMarker["anchor"];
   #markPath2D: Path2D;
   #markAnchor: GlyphMarker["anchor"];
+  #spawnPointMarker: LayeredGlyphMarker;
 
   #nativeSizes = new Map<
     mapFiles.MapFileName,
@@ -101,6 +100,7 @@ export default class MapRenderer {
     canvas: OffscreenCanvas,
     signMarker: GlyphMarker,
     markMarker: GlyphMarker,
+    spawnPointMarker: LayeredGlyphMarker,
     fetchMeshSizes: () => Promise<PrefabMeshSizes>,
     fetchDensityScores: () => Promise<PrefabDensityScores>,
     fetchDistrictColors: () => Promise<DistrictColors>,
@@ -110,6 +110,7 @@ export default class MapRenderer {
     this.#signAnchor = signMarker.anchor;
     this.#markPath2D = new Path2D(markMarker.d);
     this.#markAnchor = markMarker.anchor;
+    this.#spawnPointMarker = spawnPointMarker;
     // WHY: static tables are fetched on demand inside the worker, mirroring PrefabFilter's CacheHolder usage. The deconstructor is a no-op because nothing here owns external resources.
     const noop = () => {};
     this.#meshSizesHolder = new CacheHolder(fetchMeshSizes, noop);
@@ -460,23 +461,26 @@ export default class MapRenderer {
     width: number,
     height: number,
   ) {
+    const pixelSize = Math.max(1, Math.round(this.prefabSignSize));
+    const { layers, anchor } = this.#spawnPointMarker;
+    const sprite = buildLayeredGlyphSprite(layers, pixelSize);
+    const { x: charOffsetX, z: charOffsetY } = anchorOffset(
+      anchor,
+      this.prefabSignSize,
+    );
+
     context.save();
     context.resetTransform();
-    context.fillStyle = SPAWN_POINT_COLOR;
-    context.strokeStyle = SPAWN_POINT_OUTLINE_COLOR;
-    context.lineWidth = SPAWN_POINT_OUTLINE_WIDTH;
     for (const { x, z } of this.spawnPoints) {
-      // WHY: one path per point, so that the outline still separates points that overlap.
-      context.beginPath();
-      context.arc(
-        (width / 2 + x) * this.scale,
-        (height / 2 - z) * this.scale,
-        SPAWN_POINT_RADIUS,
-        0,
-        2 * Math.PI,
+      context.drawImage(
+        sprite,
+        Math.round(
+          (width / 2 + x) * this.scale + charOffsetX - sprite.width / 2,
+        ),
+        Math.round(
+          (height / 2 - z) * this.scale + charOffsetY - sprite.height / 2,
+        ),
       );
-      context.fill();
-      context.stroke();
     }
     context.restore();
   }

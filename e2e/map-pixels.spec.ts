@@ -39,7 +39,8 @@ const TILE_COLOR: Rgb = [255, 128, 0];
 const WHITE: Rgb = [255, 255, 255];
 const BLACK: Rgb = [0, 0, 0];
 const RED: Rgb = [255, 0, 0];
-const SPAWN_BLUE: Rgb = [30, 107, 255];
+const CHICK_YELLOW: Rgb = [255, 210, 31];
+const BEAK_ORANGE: Rgb = [242, 106, 0];
 
 // WHY: made-up prefabs, so that the pixels do not move when a game update resizes a real one.
 const STATIC_TABLES = {
@@ -73,7 +74,7 @@ const DRIVEWAY: Point = [120, 160];
 const UNKNOWN_SIZE_POI: Point = [260, 45];
 
 const SPAWN_POINTS_XML = `<spawnpoints>
-  <spawnpoint position="-199.5,40.5,-100.5" rotation="0,51,0" />
+  <spawnpoint position="-200,40.5,-100" rotation="0,51,0" />
   <spawnpoint position="-240,40.5,120" rotation="0,51,0" />
 </spawnpoints>`;
 
@@ -315,17 +316,24 @@ test.describe("pixels of the 2D map", () => {
     );
   });
 
-  /** On a map that shows only its biomes layer around `[x, y]`. */
-  const spawnPointPixels = (
-    [x, y]: Point,
-    color: Rgb = SPAWN_BLUE,
-  ): [Point, Rgb][] => [
-    [[x, y], color],
-    [[x + 2, y], color],
-    [[x, y - 2], color],
-    [[x + 7, y], biomes],
-    [[x, y - 7], biomes],
+  /** One pixel in each part of a chick drawn 40 pixels large on `[x, y]`. */
+  const chickPixels = ([x, y]: Point): [Point, Rgb][] => [
+    [[x, y - 15], CHICK_YELLOW],
+    [[x, y - 7], BEAK_ORANGE],
+    [[x + 6, y - 10], BLACK],
+    [[x - 7, y - 10], BLACK],
+    [[x, y + 10], WHITE],
+    [[x, y + 20], BLACK],
   ];
+  /** Just outside of that chick, on a map that shows only its biomes layer. */
+  const aroundChick = ([x, y]: Point): [Point, Rgb][] => [
+    [[x + 26, y], biomes],
+    [[x - 27, y], biomes],
+    [[x, y + 24], biomes],
+    [[x, y - 25], biomes],
+  ];
+  const noChick = (point: Point): [Point, Rgb][] =>
+    chickPixels(point).map(([p]) => [p, biomes]);
 
   test("draws spawn points above the signs, in one size at every scale", async ({
     page,
@@ -336,29 +344,42 @@ test.describe("pixels of the 2D map", () => {
       spawnPointsXml: SPAWN_POINTS_XML,
       settings: { "prefab-footprint-alpha": 0, "prefab-sign-size": 40 },
     });
-    await expectPixels(page, [
-      ...spawnPointPixels(SPAWN_POINT, biomes),
-      [center(POI), RED],
-    ]);
+    await expectPixels(page, [...noChick(SPAWN_POINT), [center(POI), RED]]);
 
     await set(page, { "spawn-point-alpha": 1 });
     await expectPixels(page, [
-      ...spawnPointPixels(SPAWN_POINT),
-      [center(POI), SPAWN_BLUE],
+      ...chickPixels(SPAWN_POINT),
+      ...aroundChick(SPAWN_POINT),
+      ...chickPixels(center(POI)),
     ]);
 
     await set(page, { "spawn-point-alpha": 0.4 });
     await expectPixels(
       page,
-      spawnPointPixels(SPAWN_POINT, mix(SPAWN_BLUE, 0.4, biomes)),
+      chickPixels(SPAWN_POINT).map(([p, color]) => [
+        p,
+        mix(color, 0.4, biomes),
+      ]),
     );
 
     await set(page, { "spawn-point-alpha": 1, scale: 1 });
     const [x, y] = SPAWN_POINT;
     await expectPixels(page, [
-      ...spawnPointPixels([x * 2, y * 2]),
-      // WHY: at this scale the half blocks in the position put this pixel wholly inside the outline.
-      [[x * 2 + 4, y * 2], WHITE],
+      ...chickPixels([x * 2, y * 2]),
+      ...aroundChick([x * 2, y * 2]),
+    ]);
+  });
+
+  test("sizes spawn points with the sign size", async ({ page }, testInfo) => {
+    await openMap(page, testInfo, {
+      layers: ["biomes"],
+      spawnPointsXml: SPAWN_POINTS_XML,
+      settings: { "spawn-point-alpha": 1, "prefab-sign-size": 20 },
+    });
+    const [x, y] = SPAWN_POINT;
+    await expectPixels(page, [
+      [[x, y + 5], WHITE],
+      [[x, y + 13], biomes],
     ]);
   });
 
@@ -368,14 +389,14 @@ test.describe("pixels of the 2D map", () => {
     await openMap(page, testInfo, {
       layers: ["biomes"],
       spawnPointsXml: SPAWN_POINTS_XML,
-      settings: { "spawn-point-alpha": 1 },
+      settings: { "spawn-point-alpha": 1, "prefab-sign-size": 40 },
     });
-    await expectPixels(page, spawnPointPixels(SPAWN_POINT));
+    await expectPixels(page, chickPixels(SPAWN_POINT));
 
     await page.reload();
     const map = page.locator("#map");
     await expect(map).toHaveJSProperty("width", CANVAS_WIDTH, SLOW);
-    await expectPixels(page, spawnPointPixels(SPAWN_POINT));
+    await expectPixels(page, chickPixels(SPAWN_POINT));
 
     await page.locator("#clear-map").click();
     await expect(map).toHaveJSProperty("width", 1, SLOW);
@@ -384,7 +405,7 @@ test.describe("pixels of the 2D map", () => {
     await page.locator("#files").setInputFiles(dir);
     await expect(map).toHaveJSProperty("width", CANVAS_WIDTH, SLOW);
     await expect(page.locator("#dialog")).toBeHidden(SLOW);
-    await expectPixels(page, spawnPointPixels(SPAWN_POINT, biomes));
+    await expectPixels(page, noChick(SPAWN_POINT));
   });
 
   test("hides spawn points when the display settings are reset", async ({

@@ -1,3 +1,4 @@
+import type { GlyphLayer } from "../types/7dtdmap.ts";
 import {
   GLYPH_MARKER_FONT_SIZE,
   GLYPH_MARKER_STROKE_WIDTHS,
@@ -13,6 +14,43 @@ export function buildGlyphSprite(
   path2D: Path2D,
   pixelSize: number,
 ): OffscreenCanvas {
+  return paintSprite(pixelSize, (sc) => {
+    sc.lineWidth = GLYPH_MARKER_STROKE_WIDTHS.black;
+    sc.strokeStyle = "black";
+    sc.fillStyle = "black";
+    sc.stroke(path2D);
+    sc.fill(path2D);
+    sc.fillStyle = "red";
+    sc.fill(path2D);
+    sc.lineWidth = GLYPH_MARKER_STROKE_WIDTHS.white;
+    sc.strokeStyle = "white";
+    sc.stroke(path2D);
+  });
+}
+
+/** Same as `buildGlyphSprite`, for a glyph baked as separately coloured layers. */
+export function buildLayeredGlyphSprite(
+  layers: readonly GlyphLayer[],
+  pixelSize: number,
+): OffscreenCanvas {
+  return paintSprite(pixelSize, (sc) => {
+    for (const { d, color, strokeWidth } of layers) {
+      const path2D = new Path2D(d);
+      sc.fillStyle = color;
+      sc.fill(path2D);
+      if (strokeWidth > 0) {
+        sc.lineWidth = strokeWidth;
+        sc.strokeStyle = color;
+        sc.stroke(path2D);
+      }
+    }
+  });
+}
+
+function paintSprite(
+  pixelSize: number,
+  paint: (context: OffscreenCanvasRenderingContext2D) => void,
+): OffscreenCanvas {
   const spriteSize = pixelSize * 2;
   const sprite = new OffscreenCanvas(spriteSize, spriteSize);
   const sc = sprite.getContext("2d");
@@ -24,16 +62,7 @@ export function buildGlyphSprite(
     sc.translate(spriteSize / 2, spriteSize / 2);
     sc.scale(k, k);
     sc.translate(-GLYPH_MARKER_VIEWPORT / 2, -GLYPH_MARKER_VIEWPORT / 2);
-    sc.lineWidth = GLYPH_MARKER_STROKE_WIDTHS.black;
-    sc.strokeStyle = "black";
-    sc.fillStyle = "black";
-    sc.stroke(path2D);
-    sc.fill(path2D);
-    sc.fillStyle = "red";
-    sc.fill(path2D);
-    sc.lineWidth = GLYPH_MARKER_STROKE_WIDTHS.white;
-    sc.strokeStyle = "white";
-    sc.stroke(path2D);
+    paint(sc);
   }
   return sprite;
 }

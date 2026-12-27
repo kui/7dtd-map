@@ -4,6 +4,7 @@ import type { MapRendererInputMessage } from "./types.ts";
 import type {
   DistrictColors,
   GlyphMarker,
+  LayeredGlyphMarker,
   PrefabDensityScores,
   PrefabMeshSizes,
 } from "../types/7dtdmap.ts";
@@ -17,6 +18,8 @@ const signMarkerReady: Promise<GlyphMarker> = fetchJson<GlyphMarker>(
 const markMarkerReady: Promise<GlyphMarker> = fetchJson<GlyphMarker>(
   "../triangular-flag-path.json",
 );
+const spawnPointMarkerReady: Promise<LayeredGlyphMarker> =
+  fetchJson<LayeredGlyphMarker>("../hatching-chick-path.json");
 
 async function handleMessage(message: MapRendererInputMessage): Promise<void> {
   if (!map) {
@@ -25,6 +28,7 @@ async function handleMessage(message: MapRendererInputMessage): Promise<void> {
         message.canvas,
         await signMarkerReady,
         await markMarkerReady,
+        await spawnPointMarkerReady,
         () => fetchJson<PrefabMeshSizes>("../prefab-mesh-sizes.json"),
         () => fetchJson<PrefabDensityScores>("../prefab-density-scores.json"),
         () => fetchJson<DistrictColors>("../district-colors.json"),
